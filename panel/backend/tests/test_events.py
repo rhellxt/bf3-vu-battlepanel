@@ -1,0 +1,81 @@
+"""Unit tests for Battlelog-style RCON kill event telemetry and weapon stats."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.config import Settings
+from app.db import RankingStore
+from app.event_listener import RconEventListener
+from app.weapons_catalog import normalize_weapon
+
+
+def _make_settings(db_path: Path) -> Settings:
+    return Settings(
+        rcon_host="127.0.0.1",
+        rcon_port=47200,
+        rcon_password="secret",
+        rcon_timeout=2.0,
+        server_title="BF3 VU SERVER",
+        server_subtitle="VENICE UNLEASHED",
+        server_join_address="bf3.example.org:7948",
+        server_tickrate="60Hz",
+        server_vu_version="VU 1.0.0",
+        server_mods=("fun-bots",),
+        server_rules=(),
+        footer_text="",
+        default_locale="en",
+        bot_prefixes=("bot_", "[bot]"),
+        bot_difficulty="Medium",
+        admin_username="admin",
+        admin_password="secret",
+        session_secret="session-secret",
+        session_ttl_seconds=3600,
+        cookie_secure=False,
+        db_path=str(db_path),
+        startup_txt_path="",
+        pelican_url="",
+        pelican_api_key="",
+        pelican_server_id="",
+        poll_interval_seconds=5,
+        rank_flush_interval_seconds=300,
+        static_dir="",
+    )
+
+
+def test_weapon_normalization() -> None:
+    assert normalize_weapon("Weapons/M16A4/M16A4") == ("M16A4", "M16A3 / M16A4", "Assault Rifle")
+    assert normalize_weapon("Weapons/Knife/Knife") == ("Knife", "Combat Knife", "Melee")
+    assert normalize_weapon("Gameplay/Vehicles/M1Abrams/M1Abrams") == ("M1Abrams", "M1Abrams", "Vehicle")
+
+
+def test_kill_events_populate_profile_weapons_streaks_and_rivalries(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "events.db")
+    store = RankingStore(cfg.db_path)
+    listener = RconEventListener(cfg, store)
+
+    # Alpha kills Bravo twice (1 HS with M16A4, 1 melee with Knife) and kills 1 bot
+    listener.handle_event_words(["player.onKill", "Alpha", "Bravo", "Weapons/M16A4/M16A4", "true"])
+    listener.handle_event_words(["player.onKill", "Alpha", "Bravo", "Weapons/Knife/Knife", "false"])
+    listener.handle_event_words(["player.onKill", "Alpha", "BOT_Isaac", "Weapons/M16A4/M16A4", "false"])
+    # Bravo kills Alpha once (breaks Alpha's streak of 2)
+    listener.handle_event_words(["player.onKill", "Bravo", "Alpha", "Weapons/M98B/M98B", "true"])
+
+    alpha = store.get_player_profile("Alpha")
+    assert alpha["has_combat_data"] is True
+    assert alpha["combat"]["kills"] == 2
+    assert alpha["combat"]["deaths"] == 1
+    assert alpha["combat"]["headshots"] == 1
+    assert alpha["combat"]["headshot_pct"] == 50.0
+    assert alpha["combat"]["bot_kills"] == 1
+    assert alpha["combat"]["best_killstreak"] == 2
+    assert alpha["combat"]["melee_kills"] == 1
+    assert alpha["favorite_victim"] == {"name": "Bravo", "kills": 2}
+    assert alpha["nemesis"] == {"name": "Bravo", "kills": 1}
+
+    weapons_by_id = {w["weapon_id"]: w for w in alpha["weapons"]}
+    assert weapons_by_id["M16A4"]["kills"] == 1
+    assert weapons_by_id["M16A4"]["headshots"] == 1
+    assert weapons_by_id["M16A4"]["bot_kills"] == 1
+    assert weapons_by_id["Knife"]["kills"] == 1
+    assert len(listener.get_killfeed()) == 4

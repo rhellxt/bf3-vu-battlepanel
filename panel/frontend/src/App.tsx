@@ -6,6 +6,7 @@ import { Header } from './components/Header'
 import { LoginModal } from './components/LoginModal'
 import { MapRotationCard } from './components/MapRotationCard'
 import { MatchCard } from './components/MatchCard'
+import { PlayerStatsModal } from './components/PlayerStatsModal'
 import { RankingCard } from './components/RankingCard'
 import { RulesView } from './components/RulesView'
 import { ScoreboardCard } from './components/ScoreboardCard'
@@ -20,6 +21,7 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null, role: null })
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard')
+  const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null)
   const [loginOpen, setLoginOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -272,6 +274,7 @@ export default function App() {
                 }
               }}
               onBanPlayer={handleBanPlayer}
+              onSelectPlayer={setSelectedPlayer}
             />
 
             <RankingCard
@@ -279,6 +282,7 @@ export default function App() {
               countdownSeconds={countdown}
               locale={locale}
               t={t}
+              onSelectPlayer={setSelectedPlayer}
             />
           </div>
         )}
@@ -309,6 +313,7 @@ export default function App() {
               }
             }}
             onBanPlayer={handleBanPlayer}
+            onSelectPlayer={setSelectedPlayer}
           />
         )}
 
@@ -330,7 +335,13 @@ export default function App() {
         )}
 
         {activeTab === 'ranking' && (
-          <RankingCard rankings={rankings} countdownSeconds={countdown} locale={locale} t={t} />
+          <RankingCard
+            rankings={rankings}
+            countdownSeconds={countdown}
+            locale={locale}
+            t={t}
+            onSelectPlayer={setSelectedPlayer}
+          />
         )}
 
         {activeTab === 'rules' && <RulesView status={status} t={t} />}
@@ -378,6 +389,12 @@ export default function App() {
         t={t}
         onClose={() => setLoginOpen(false)}
         onSubmit={handleLogin}
+      />
+
+      <PlayerStatsModal
+        playerName={selectedPlayer}
+        locale={locale}
+        onClose={() => setSelectedPlayer(null)}
       />
     </div>
   )

@@ -7,6 +7,7 @@ interface RankingCardProps {
   countdownSeconds: number
   locale: Locale
   t: Messages
+  onSelectPlayer: (name: string) => void
 }
 
 function formatMonthLabel(monthKey: string | undefined, t: Messages): string {
@@ -26,7 +27,13 @@ function fmtCountdown(sec: number): string {
   return `${String(m).padStart(2, '0')}m ${String(rem).padStart(2, '0')}s`
 }
 
-export function RankingCard({ rankings, countdownSeconds, locale, t }: RankingCardProps) {
+export function RankingCard({
+  rankings,
+  countdownSeconds,
+  locale,
+  t,
+  onSelectPlayer,
+}: RankingCardProps) {
   const entries = rankings?.entries ?? []
   const monthLabel = formatMonthLabel(rankings?.month, t)
 
@@ -85,7 +92,15 @@ export function RankingCard({ rankings, countdownSeconds, locale, t }: RankingCa
                   return (
                     <tr key={`${row.rank}-${row.name}`} className={`transition ${podiumBg}`}>
                       <td className={`py-2 pl-2 pr-1 font-mono ${rankColor}`}>#{row.rank}</td>
-                      <td className="px-2 py-2 font-semibold text-slate-100">{row.name}</td>
+                      <td className="px-2 py-2 font-semibold text-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => onSelectPlayer(row.name)}
+                          className="text-left transition hover:text-cyan-300 hover:underline"
+                        >
+                          {row.name}
+                        </button>
+                      </td>
                       <td className="px-2 py-2 text-right font-mono font-semibold text-white">
                         {row.score.toLocaleString(locale)}
                       </td>

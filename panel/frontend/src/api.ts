@@ -3,6 +3,7 @@ import type {
   AdminUserEntry,
   AuditEntry,
   AuthState,
+  PlayerProfileResponse,
   RankingsResponse,
   ServerStatus,
   UserRole,
@@ -33,6 +34,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getStatus: () => request<ServerStatus>('/api/status'),
   getRankings: (limit = 20) => request<RankingsResponse>(`/api/rankings?limit=${limit}`),
+  getPlayerStats: (playerName: string) =>
+    request<PlayerProfileResponse>(`/api/players/${encodeURIComponent(playerName)}/stats`),
   getMe: () => request<AuthState>('/api/auth/me'),
   login: (username: string, password: string) =>
     request<AuthState>('/api/auth/login', {

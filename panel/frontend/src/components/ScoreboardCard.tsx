@@ -12,6 +12,7 @@ interface ScoreboardCardProps {
   onKillPlayer: (name: string) => void
   onKickPlayer: (name: string) => void
   onBanPlayer: (name: string) => void
+  onSelectPlayer: (name: string) => void
 }
 
 function TeamTable({
@@ -29,6 +30,7 @@ function TeamTable({
   onKillPlayer,
   onKickPlayer,
   onBanPlayer,
+  onSelectPlayer,
 }: {
   title: string
   tickets: number
@@ -44,6 +46,7 @@ function TeamTable({
   onKillPlayer: (name: string) => void
   onKickPlayer: (name: string) => void
   onBanPlayer: (name: string) => void
+  onSelectPlayer: (name: string) => void
 }) {
   const isCyan = accent === 'cyan'
 
@@ -99,7 +102,15 @@ function TeamTable({
                       isTop ? 'cyan-row-glow text-white' : 'hover:bg-slate-800/35'
                     }`}
                   >
-                    <td className="py-2 pl-2.5 pr-2 font-semibold text-slate-100">{p.name}</td>
+                    <td className="py-2 pl-2.5 pr-2 font-semibold text-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => onSelectPlayer(p.name)}
+                        className="text-left transition hover:text-cyan-300 hover:underline"
+                      >
+                        {p.name}
+                      </button>
+                    </td>
                     <td className="px-2 py-2 text-slate-400">{p.squad_name}</td>
                     <td className="px-2 py-2 text-right font-mono text-slate-100">{p.kills}</td>
                     <td className="px-2 py-2 text-right font-mono text-slate-300">{p.deaths}</td>
@@ -168,6 +179,7 @@ export function ScoreboardCard({
   onKillPlayer,
   onKickPlayer,
   onBanPlayer,
+  onSelectPlayer,
 }: ScoreboardCardProps) {
   const server = status?.server
   const usPlayers = status?.players.us ?? []
@@ -206,6 +218,7 @@ export function ScoreboardCard({
             onKillPlayer={onKillPlayer}
             onKickPlayer={onKickPlayer}
             onBanPlayer={onBanPlayer}
+            onSelectPlayer={onSelectPlayer}
           />
 
           <TeamTable
@@ -223,6 +236,7 @@ export function ScoreboardCard({
             onKillPlayer={onKillPlayer}
             onKickPlayer={onKickPlayer}
             onBanPlayer={onBanPlayer}
+            onSelectPlayer={onSelectPlayer}
           />
         </div>
       </div>

@@ -9,6 +9,8 @@ import sqlite3
 import threading
 from typing import Any
 
+from .weapons_catalog import normalize_weapon
+
 
 def current_month_key(now: datetime | None = None) -> str:
     dt = now or datetime.now(timezone.utc)
@@ -67,6 +69,41 @@ class RankingStore:
                     password_hash TEXT NOT NULL,
                     role TEXT NOT NULL DEFAULT 'admin',
                     created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS player_combat_profile (
+                    player_key TEXT PRIMARY KEY,
+                    player_name TEXT NOT NULL,
+                    kills INTEGER NOT NULL DEFAULT 0,
+                    deaths INTEGER NOT NULL DEFAULT 0,
+                    headshots INTEGER NOT NULL DEFAULT 0,
+                    bot_kills INTEGER NOT NULL DEFAULT 0,
+                    best_killstreak INTEGER NOT NULL DEFAULT 0,
+                    melee_kills INTEGER NOT NULL DEFAULT 0,
+                    last_seen TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS player_weapon_stats (
+                    player_key TEXT NOT NULL,
+                    player_name TEXT NOT NULL,
+                    weapon_id TEXT NOT NULL,
+                    kills INTEGER NOT NULL DEFAULT 0,
+                    headshots INTEGER NOT NULL DEFAULT 0,
+                    bot_kills INTEGER NOT NULL DEFAULT 0,
+                    last_used TEXT NOT NULL,
+                    PRIMARY KEY (player_key, weapon_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_weapon_stats_kills
+                    ON player_weapon_stats (player_key, kills DESC);
+
+                CREATE TABLE IF NOT EXISTS player_rivalries (
+                    killer_key TEXT NOT NULL,
+                    killer_name TEXT NOT NULL,
+                    victim_key TEXT NOT NULL,
+                    victim_name TEXT NOT NULL,
+                    kills INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (killer_key, victim_key)
                 );
                 """
             )
@@ -231,3 +268,247 @@ class RankingStore:
                 (username,),
             )
             return cur.rowcount > 0
+
+    def record_kill_event(
+        self,
+        killer_name: str,
+        victim_name: str,
+        raw_weapon: str,
+        headshot: bool,
+        killer_is_bot: bool,
+        victim_is_bot: bool,
+        killer_streak: int = 0,
+    ) -> dict[str, Any]:
+        """Record a Frostbite player.onKill event into combat profile, weapon stats, and rivalries."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        weapon_id, weapon_name, weapon_cat = normalize_weapon(raw_weapon)
+        is_suicide = not killer_name or killer_name.lower() == victim_name.lower()
+        is_melee = weapon_cat == "Melee"
+
+        with self._lock, self._connect() as conn:
+            # Record killer stats (humans only, excluding suicides)
+            if killer_name and not killer_is_bot and not is_suicide:
+                k_key = killer_name.strip().lower()
+                human_kill_inc = 0 if victim_is_bot else 1
+                bot_kill_inc = 1 if victim_is_bot else 0
+                hs_inc = 1 if (headshot and not victim_is_bot) else 0
+                melee_inc = 1 if (is_melee and not victim_is_bot) else 0
+
+                conn.execute(
+                    """
+                    INSERT INTO player_combat_profile (
+                        player_key, player_name, kills, deaths, headshots,
+                        bot_kills, best_killstreak, melee_kills, last_seen
+                    )
+                    VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
+                    ON CONFLICT(player_key) DO UPDATE SET
+                        player_name = excluded.player_name,
+                        kills = kills + excluded.kills,
+                        headshots = headshots + excluded.headshots,
+                        bot_kills = bot_kills + excluded.bot_kills,
+                        best_killstreak = MAX(best_killstreak, excluded.best_killstreak),
+                        melee_kills = melee_kills + excluded.melee_kills,
+                        last_seen = excluded.last_seen
+                    """,
+                    (
+                        k_key,
+                        killer_name,
+                        human_kill_inc,
+                        hs_inc,
+                        bot_kill_inc,
+                        max(0, killer_streak),
+                        melee_inc,
+                        now_iso,
+                    ),
+                )
+
+                conn.execute(
+                    """
+                    INSERT INTO player_weapon_stats (
+                        player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(player_key, weapon_id) DO UPDATE SET
+                        player_name = excluded.player_name,
+                        kills = kills + excluded.kills,
+                        headshots = headshots + excluded.headshots,
+                        bot_kills = bot_kills + excluded.bot_kills,
+                        last_used = excluded.last_used
+                    """,
+                    (
+                        k_key,
+                        killer_name,
+                        weapon_id,
+                        human_kill_inc,
+                        hs_inc,
+                        bot_kill_inc,
+                        now_iso,
+                    ),
+                )
+
+                # Human-vs-human rivalry tracking
+                if victim_name and not victim_is_bot:
+                    v_key = victim_name.strip().lower()
+                    conn.execute(
+                        """
+                        INSERT INTO player_rivalries (
+                            killer_key, killer_name, victim_key, victim_name, kills
+                        )
+                        VALUES (?, ?, ?, ?, 1)
+                        ON CONFLICT(killer_key, victim_key) DO UPDATE SET
+                            killer_name = excluded.killer_name,
+                            victim_name = excluded.victim_name,
+                            kills = kills + 1
+                        """,
+                        (k_key, killer_name, v_key, victim_name),
+                    )
+
+            # Record victim death (humans only)
+            if victim_name and not victim_is_bot:
+                v_key = victim_name.strip().lower()
+                conn.execute(
+                    """
+                    INSERT INTO player_combat_profile (
+                        player_key, player_name, kills, deaths, headshots,
+                        bot_kills, best_killstreak, melee_kills, last_seen
+                    )
+                    VALUES (?, ?, 0, 1, 0, 0, 0, 0, ?)
+                    ON CONFLICT(player_key) DO UPDATE SET
+                        player_name = excluded.player_name,
+                        deaths = deaths + 1,
+                        last_seen = excluded.last_seen
+                    """,
+                    (v_key, victim_name, now_iso),
+                )
+
+        return {
+            "timestamp": now_iso,
+            "killer": killer_name,
+            "victim": victim_name,
+            "weapon_id": weapon_id,
+            "weapon_name": weapon_name,
+            "weapon_category": weapon_cat,
+            "headshot": headshot,
+            "killer_is_bot": killer_is_bot,
+            "victim_is_bot": victim_is_bot,
+        }
+
+    def get_player_profile(self, player_name: str, month: str | None = None) -> dict[str, Any]:
+        """Return Battlelog-style combat profile, monthly stats, weapons breakdown, and rivalries."""
+        key = player_name.strip().lower()
+        target_month = month or current_month_key()
+
+        with self._lock, self._connect() as conn:
+            combat = conn.execute(
+                "SELECT * FROM player_combat_profile WHERE player_key = ?",
+                (key,),
+            ).fetchone()
+
+            monthly = conn.execute(
+                """
+                SELECT player_name, kills, deaths, score, play_seconds, wins, last_seen
+                FROM monthly_stats
+                WHERE month = ? AND lower(player_name) = ?
+                ORDER BY score DESC LIMIT 1
+                """,
+                (target_month, key),
+            ).fetchone()
+
+            weapon_rows = conn.execute(
+                """
+                SELECT weapon_id, kills, headshots, bot_kills, last_used
+                FROM player_weapon_stats
+                WHERE player_key = ?
+                ORDER BY (kills + bot_kills) DESC, kills DESC
+                LIMIT 20
+                """,
+                (key,),
+            ).fetchall()
+
+            fav_victim = conn.execute(
+                """
+                SELECT victim_name AS name, kills
+                FROM player_rivalries
+                WHERE killer_key = ?
+                ORDER BY kills DESC, victim_name ASC LIMIT 1
+                """,
+                (key,),
+            ).fetchone()
+
+            nemesis = conn.execute(
+                """
+                SELECT killer_name AS name, kills
+                FROM player_rivalries
+                WHERE victim_key = ?
+                ORDER BY kills DESC, killer_name ASC LIMIT 1
+                """,
+                (key,),
+            ).fetchone()
+
+        display_name = (
+            (combat["player_name"] if combat else None)
+            or (monthly["player_name"] if monthly else None)
+            or player_name
+        )
+
+        kills = int(combat["kills"]) if combat else 0
+        deaths = int(combat["deaths"]) if combat else 0
+        headshots = int(combat["headshots"]) if combat else 0
+        bot_kills = int(combat["bot_kills"]) if combat else 0
+        best_streak = int(combat["best_killstreak"]) if combat else 0
+        melee_kills = int(combat["melee_kills"]) if combat else 0
+
+        kd = round(kills / max(1, deaths), 2) if (kills or deaths) else 0.0
+        hs_pct = round((headshots / kills) * 100.0, 1) if kills > 0 else 0.0
+
+        weapons: list[dict[str, Any]] = []
+        for w in weapon_rows:
+            wid, wname, wcat = normalize_weapon(w["weapon_id"])
+            wk = int(w["kills"])
+            whs = int(w["headshots"])
+            weapons.append(
+                {
+                    "weapon_id": wid,
+                    "weapon_name": wname,
+                    "category": wcat,
+                    "kills": wk,
+                    "headshots": whs,
+                    "headshot_pct": round((whs / wk) * 100.0, 1) if wk > 0 else 0.0,
+                    "bot_kills": int(w["bot_kills"]),
+                    "last_used": w["last_used"],
+                }
+            )
+
+        monthly_data = None
+        if monthly:
+            play_min = max(1.0, monthly["play_seconds"] / 60.0)
+            monthly_data = {
+                "month": target_month,
+                "kills": int(monthly["kills"]),
+                "deaths": int(monthly["deaths"]),
+                "score": int(monthly["score"]),
+                "spm": round(monthly["score"] / play_min) if monthly["play_seconds"] > 0 else 0,
+                "wins": int(monthly["wins"]),
+                "play_seconds": int(monthly["play_seconds"]),
+                "last_seen": monthly["last_seen"],
+            }
+
+        return {
+            "player_name": display_name,
+            "has_combat_data": combat is not None,
+            "combat": {
+                "kills": kills,
+                "deaths": deaths,
+                "kd": kd,
+                "headshots": headshots,
+                "headshot_pct": hs_pct,
+                "bot_kills": bot_kills,
+                "best_killstreak": best_streak,
+                "melee_kills": melee_kills,
+                "last_seen": combat["last_seen"] if combat else None,
+            },
+            "monthly": monthly_data,
+            "weapons": weapons,
+            "favorite_victim": dict(fav_victim) if fav_victim else None,
+            "nemesis": dict(nemesis) if nemesis else None,
+        }

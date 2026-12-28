@@ -28,6 +28,7 @@ from .auth import (
 from .collector import ServerCollector
 from .config import Settings, load_settings
 from .db import RankingStore, current_month_key
+from .event_listener import RconEventListener
 from .rcon import FrostbiteRconClient, RconError
 from .startup_sync import sync_startup_vars
 
@@ -173,15 +174,18 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         timeout=cfg.rcon_timeout,
     )
     collector = ServerCollector(cfg, store, rcon)
+    event_listener = RconEventListener(cfg, store)
     limiter = LoginRateLimiter()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if start_collector:
             collector.start()
+            event_listener.start()
         try:
             yield
         finally:
+            event_listener.stop()
             collector.stop()
 
     app = FastAPI(title="BF3 VU Admin & Status Panel", version="0.1.0", lifespan=lifespan)
@@ -245,6 +249,17 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "month": target_month,
             "next_update_seconds": collector.seconds_until_next_rank_refresh(),
             "entries": store.get_monthly_rankings(month=target_month, limit=safe_limit),
+        }
+
+    @app.get("/api/players/{player_name}/stats")
+    def get_player_stats(player_name: str, month: str | None = None) -> dict[str, Any]:
+        return store.get_player_profile(player_name=player_name, month=month)
+
+    @app.get("/api/killfeed")
+    def get_killfeed(limit: int = 20) -> dict[str, Any]:
+        return {
+            "events_connected": event_listener.connected,
+            "entries": event_listener.get_killfeed(limit=limit),
         }
 
     # --- Auth endpoints ---

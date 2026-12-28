@@ -4,6 +4,10 @@ Timeline of changes for `bf3server`.
 
 ## _Unreleased_
 
+- **Battlelog-Style Player Stats (Phase 1):** Added a persistent Frostbite 2 RCON event listener
+  (`admin.eventsEnabled true`) capturing live `player.onKill` events into SQLite (`weapons_catalog`,
+  weapon/vehicle kills & headshots, HS %, best killstreak, melee/dogtag kills, favorite victim &
+  nemesis rivalries) with a clickable Player Combat Dossier modal from both Scoreboard and Ranking.
 - **RBAC, User Management & Server Restart:** Added `superadmin` vs `admin` role separation,
   SQLite-backed admin user management with PBKDF2-SHA256 password hashing, permanent player ban
   (`banList.add`), and a superadmin-only BF3 server restart button with online-player confirmation

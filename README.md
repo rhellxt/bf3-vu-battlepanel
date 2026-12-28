@@ -19,6 +19,10 @@ external database dependencies.
   - Full `MapList` rotation grouped by game mode, highlighting current and next maps.
   - Real-time US vs RU scoreboard with automatic **`fun-bots` anti-bot separation**.
   - **Monthly Human-Only Ranking** (Score, K/D, SPM, Wins) persisted in SQLite.
+  - **Battlelog-Style Player Combat Dossier:** Persistent Frostbite RCON event listener
+    (`admin.eventsEnabled true`) captures `player.onKill` in real time — click any player in the
+    scoreboard or ranking to view Top Weapons/Vehicles, Headshots & HS %, Best Killstreak,
+    Melee/Dogtag kills, Favorite Victim, and Nemesis (human vs. bot kills separated).
 - **Role-Based Admin Mode (`superadmin` vs `admin`):**
   - HMAC-signed `HttpOnly` cookie sessions with login rate limiting and PBKDF2-SHA256 password hashing.
   - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell`, player move/kill/kick/ban, and audit log.

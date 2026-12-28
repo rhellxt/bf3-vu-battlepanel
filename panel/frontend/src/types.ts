@@ -150,3 +150,43 @@ export interface AdminSettingsResponse {
   }
   server_name: string
 }
+
+export interface WeaponStat {
+  weapon_id: string
+  weapon_name: string
+  category: string
+  kills: number
+  headshots: number
+  headshot_pct: number
+  bot_kills: number
+  last_used: string
+}
+
+export interface PlayerProfileResponse {
+  player_name: string
+  has_combat_data: boolean
+  combat: {
+    kills: number
+    deaths: number
+    kd: number
+    headshots: number
+    headshot_pct: number
+    bot_kills: number
+    best_killstreak: number
+    melee_kills: number
+    last_seen: string | null
+  }
+  monthly: {
+    month: string
+    kills: number
+    deaths: number
+    score: number
+    spm: number
+    wins: number
+    play_seconds: number
+    last_seen: string
+  } | null
+  weapons: WeaponStat[]
+  favorite_victim: { name: string; kills: number } | null
+  nemesis: { name: string; kills: number } | null
+}
