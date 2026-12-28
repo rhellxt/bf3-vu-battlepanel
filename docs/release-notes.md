@@ -4,6 +4,8 @@ Timeline of changes for `bf3server`.
 
 ## _Unreleased_
 
+- **Map Artwork Banner:** Display official BF3 map artwork (WebP via GameTools CDN with automatic
+  tactical gradient fallback) inside the Current Match card.
 - **Player Onboarding Guide:** Added a bilingual (`EN` / `PT-BR`) `GUIA` / `HOW TO PLAY` tab
   walking players step-by-step through installing BF3 via EA App/Steam, creating a Venice
   Unleashed account, installing the VU client, and joining the server with 1-click copy buttons.

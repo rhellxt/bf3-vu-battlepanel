@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { Messages } from '../i18n'
 import type { ServerStatus } from '../types'
 
@@ -27,43 +28,65 @@ function fmtRoundTime(seconds: number): string {
 
 export function MatchCard({ status, t }: MatchCardProps) {
   const server = status?.server
+  const mapId = server?.map_id ?? ''
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [mapId])
+
   const us = server?.us_tickets ?? 0
   const ru = server?.ru_tickets ?? 0
   const total = Math.max(1, us + ru)
   const usPct = Math.round((us / total) * 100)
-  const theme = MAP_THEMES[server?.map_id ?? ''] ?? {
+  const theme = MAP_THEMES[mapId] ?? {
     from: '#132433',
     via: '#223644',
     to: '#0d1721',
   }
+  const mapArtworkUrl =
+    mapId && !imgFailed ? `https://cdn.gametools.network/maps/bf3/${encodeURIComponent(mapId)}.webp` : null
 
   return (
     <section className="hud-card rounded-lg p-4">
       <h2 className="hud-title text-sm font-bold text-slate-100">{t.matchTitle}</h2>
 
-      {/* Tactical Map Banner with Radar Overlay */}
+      {/* Tactical Map Banner with Official Artwork + Radar Overlay */}
       <div
-        className="relative mt-3 h-36 overflow-hidden rounded-md border border-[#233c52]"
+        className="relative mt-3 h-40 overflow-hidden rounded-md border border-[#233c52]"
         style={{
           background: `linear-gradient(135deg, ${theme.from} 0%, ${theme.via} 55%, ${theme.to} 100%)`,
         }}
       >
+        {mapArtworkUrl ? (
+          <>
+            <img
+              src={mapArtworkUrl}
+              alt={server?.map_name ?? mapId}
+              onError={() => setImgFailed(true)}
+              className="absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#081018]/90 via-[#081018]/25 to-[#081018]/75" />
+          </>
+        ) : (
+          <svg
+            viewBox="0 0 420 150"
+            className="absolute inset-0 h-full w-full opacity-45"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path d="M0 115 L55 88 L110 96 L175 68 L235 84 L300 58 L365 76 L420 62 L420 150 L0 150 Z" fill="#0b141e" />
+            <path d="M0 126 L75 106 L150 118 L220 98 L315 112 L420 94 L420 150 L0 150 Z" fill="#081018" />
+          </svg>
+        )}
+
         <div
-          className="absolute inset-0 opacity-25"
+          className="absolute inset-0 opacity-20"
           style={{
             backgroundImage:
               'repeating-linear-gradient(0deg, rgba(34,211,238,0.08) 0px, rgba(34,211,238,0.08) 1px, transparent 1px, transparent 4px)',
           }}
         />
-        <svg
-          viewBox="0 0 420 150"
-          className="absolute inset-0 h-full w-full opacity-45"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path d="M0 115 L55 88 L110 96 L175 68 L235 84 L300 58 L365 76 L420 62 L420 150 L0 150 Z" fill="#0b141e" />
-          <path d="M0 126 L75 106 L150 118 L220 98 L315 112 L420 94 L420 150 L0 150 Z" fill="#081018" />
-        </svg>
 
         <svg
           viewBox="0 0 120 120"
