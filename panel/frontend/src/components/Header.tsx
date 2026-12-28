@@ -1,0 +1,240 @@
+import { Globe, Lock, LogOut, ShieldCheck } from 'lucide-react'
+import type { Locale, Messages } from '../i18n'
+import type { ActiveTab, AuthState, ServerStatus } from '../types'
+
+interface HeaderProps {
+  status: ServerStatus | null
+  clientPingMs: number | null
+  auth: AuthState
+  activeTab: ActiveTab
+  locale: Locale
+  t: Messages
+  onToggleLocale: () => void
+  onSelectTab: (tab: ActiveTab) => void
+  onOpenLogin: () => void
+  onLogout: () => void
+}
+
+function fmtRoundTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const mins = Math.floor(s / 60)
+  const rem = s % 60
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+}
+
+function fmtUptime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m`
+}
+
+export function Header({
+  status,
+  clientPingMs,
+  auth,
+  activeTab,
+  locale,
+  t,
+  onToggleLocale,
+  onSelectTab,
+  onOpenLogin,
+  onLogout,
+}: HeaderProps) {
+  const online = Boolean(status?.online)
+  const server = status?.server
+  const meta = status?.meta
+  const humans = status?.players.total_humans ?? 0
+  const maxPlayers = server?.max_players ?? 32
+  const bots = status?.bots.count ?? 0
+
+  const title = meta?.title ?? 'BF3 VU SERVER'
+  const [prefix, ...rest] = title.split(' ')
+  const restTitle = rest.join(' ')
+
+  const tabs: { id: ActiveTab; label: string }[] = [
+    { id: 'dashboard', label: t.navDashboard },
+    { id: 'scoreboard', label: t.navScoreboard },
+    { id: 'maps', label: t.navMaps },
+    { id: 'ranking', label: t.navRanking },
+    { id: 'rules', label: t.navRules },
+    ...(auth.authenticated ? [{ id: 'admin' as ActiveTab, label: t.navAdmin }] : []),
+  ]
+
+  return (
+    <header className="border-b border-[#1b3044] bg-[#091119]/95 backdrop-blur-md">
+      <div className="mx-auto max-w-[1600px] px-4 pt-3.5 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {/* Left: Logo & Brand */}
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-cyan-400/30 bg-gradient-to-br from-[#0e2a3b] via-[#0d1824] to-[#2e180e] shadow-inner">
+              <svg viewBox="0 0 36 36" className="h-9 w-9" aria-hidden="true">
+                <rect x="0" y="0" width="18" height="36" fill="#0ea5e9" fillOpacity="0.22" />
+                <rect x="18" y="0" width="18" height="36" fill="#f26b1d" fillOpacity="0.28" />
+                <path
+                  d="M17 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm-4 9 5-2 7 2-1 3-4-1-1 4 4 6-3 1-4-5-3 5-3-1 3-7-2-2 2-3Z"
+                  fill="#f8fafc"
+                />
+              </svg>
+            </div>
+            <div>
+              <h1 className="hud-title text-2xl font-bold leading-none tracking-wider sm:text-[26px]">
+                <span className="text-white">{prefix}</span>{' '}
+                {restTitle && <span className="text-[#f26b1d]">{restTitle}</span>}
+              </h1>
+              <p className="mt-1 text-[11px] font-medium tracking-[0.14em] text-slate-400 uppercase">
+                {meta?.subtitle ?? 'VENICE UNLEASHED · DEDICATED SERVER'}
+              </p>
+            </div>
+          </div>
+
+          {/* Center: Online Status & Connection */}
+          <div className="rounded-lg border border-[#1e3448] bg-[#0c1620]/90 px-4 py-2">
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-0.5 font-display text-xs font-semibold tracking-wider uppercase ${
+                  online
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                    : 'border-red-500/40 bg-red-500/15 text-red-400'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    online ? 'bg-emerald-400 animate-pulse' : 'bg-red-400'
+                  }`}
+                />
+                {online ? t.serverOnline : t.serverOffline}
+              </span>
+
+              <button
+                onClick={onToggleLocale}
+                title={locale === 'en' ? 'Mudar para Português (BR)' : 'Switch to English'}
+                className="ml-auto inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/60 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200"
+              >
+                <Globe className="h-3 w-3 text-cyan-400" />
+                {locale === 'en' ? 'EN' : 'PT'}
+              </button>
+
+              {auth.authenticated ? (
+                <button
+                  onClick={onLogout}
+                  title={t.logoutTitle}
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {auth.username}
+                  <LogOut className="ml-0.5 h-3 w-3 opacity-80" />
+                </button>
+              ) : (
+                <button
+                  onClick={onOpenLogin}
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/60 px-2.5 py-0.5 text-[11px] font-medium text-slate-300 transition hover:border-[#f26b1d]/60 hover:text-white"
+                >
+                  <Lock className="h-3 w-3 text-[#f26b1d]" />
+                  {t.adminBtn}
+                </button>
+              )}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-0.5 font-mono text-[11px] text-slate-300">
+              <span>
+                <span className="text-slate-500">{t.labelAddress}</span>{' '}
+                {meta?.join_address ?? '—'}
+              </span>
+              <span>
+                <span className="text-slate-500">{t.labelPing}</span>{' '}
+                <span className="text-cyan-300">
+                  {online
+                    ? clientPingMs !== null
+                      ? `${clientPingMs}ms`
+                      : status?.display_ping_ms != null
+                        ? `${status.display_ping_ms}ms`
+                        : '—'
+                    : '—'}
+                </span>
+              </span>
+              <span>
+                <span className="text-slate-500">{t.labelVersion}</span>{' '}
+                {meta?.vu_version ?? 'VU 1.0.0'}
+              </span>
+            </div>
+          </div>
+
+          {/* Right: Live KPI Strip */}
+          <div className="flex flex-wrap items-center divide-x divide-[#1c3044] rounded-lg border border-[#1e3448] bg-[#0c1620]/90 px-2 py-1.5">
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiPlayers}
+              </div>
+              <div className="font-mono text-base font-bold text-white">
+                {humans} / {maxPlayers}
+              </div>
+              <div className="font-mono text-[10px] text-slate-400">
+                ({bots > 0 ? `+${bots} BOTS` : t.kpiNoBots})
+              </div>
+            </div>
+
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiCurrentMap}
+              </div>
+              <div className="hud-title text-sm font-bold text-white">
+                {server?.map_name ?? '—'}
+              </div>
+              <div className="text-[10px] tracking-wider text-slate-400 uppercase">
+                ({server?.gamemode_label ?? t.kpiWaiting})
+              </div>
+            </div>
+
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiTime}
+              </div>
+              <div className="font-mono text-base font-bold text-white">
+                {server ? fmtRoundTime(server.round_time_seconds) : '00:00'}
+              </div>
+            </div>
+
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiUptime}
+              </div>
+              <div className="font-mono text-base font-bold text-white">
+                {server ? fmtUptime(server.uptime_seconds) : '—'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <nav className="border-t border-[#142535] bg-[#0a131c]/90">
+        <div className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-4">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                onClick={() => onSelectTab(tab.id)}
+                className={`hud-title relative whitespace-nowrap px-4 py-2.5 text-xs font-semibold tracking-[0.12em] transition ${
+                  active
+                    ? 'text-cyan-300'
+                    : tab.id === 'admin'
+                      ? 'text-[#f26b1d] hover:text-orange-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </nav>
+    </header>
+  )
+}

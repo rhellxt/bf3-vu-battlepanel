@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #080e14;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(34, 211, 238, 0.08), transparent 60%),
+      radial-gradient(ellipse 60% 40% at 15% 15%, rgba(242, 107, 29, 0.06), transparent 55%),
+      linear-gradient(rgba(30, 51, 70, 0.14) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(30, 51, 70, 0.14) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    min-height: 100vh;
+  }
+}
+
+.hud-card {
+  background: linear-gradient(180deg, rgba(16, 27, 39, 0.92) 0%, rgba(11, 19, 28, 0.94) 100%);
+  border: 1px solid rgba(39, 67, 92, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.08),
+    0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.hud-title {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.cyan-row-glow {
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.16) 0%, rgba(34, 211, 238, 0.05) 100%);
+  border: 1px solid rgba(34, 211, 238, 0.65);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.16);
+}
+
+.orange-row-glow {
+  background: linear-gradient(90deg, rgba(242, 107, 29, 0.22) 0%, rgba(242, 107, 29, 0.06) 100%);
+  border: 1px solid rgba(242, 107, 29, 0.85);
+  box-shadow: 0 0 16px rgba(242, 107, 29, 0.18);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0a1118;
+}
+::-webkit-scrollbar-thumb {
+  background: #233a4f;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #355878;
+}

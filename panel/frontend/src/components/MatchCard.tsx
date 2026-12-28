@@ -1,0 +1,122 @@
+import type { Messages } from '../i18n'
+import type { ServerStatus } from '../types'
+
+interface MatchCardProps {
+  status: ServerStatus | null
+  t: Messages
+}
+
+const MAP_THEMES: Record<string, { from: string; via: string; to: string }> = {
+  MP_001: { from: '#1a2733', via: '#2d2a24', to: '#121b24' },
+  MP_003: { from: '#0f1d2e', via: '#1b2b3d', to: '#111622' },
+  MP_007: { from: '#14262c', via: '#2b3d38', to: '#101b24' },
+  MP_011: { from: '#1c2633', via: '#30343a', to: '#101822' },
+  MP_012: { from: '#261e16', via: '#3b2919', to: '#121821' },
+  MP_013: { from: '#122230', via: '#243c4f', to: '#0d1620' },
+  MP_017: { from: '#132433', via: '#243a47', to: '#0e1722' },
+  MP_018: { from: '#1b2730', via: '#383429', to: '#101922' },
+  MP_Subway: { from: '#141e2b', via: '#1f2e3b', to: '#0c131c' },
+}
+
+function fmtRoundTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const mins = Math.floor(s / 60)
+  const rem = s % 60
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+}
+
+export function MatchCard({ status, t }: MatchCardProps) {
+  const server = status?.server
+  const us = server?.us_tickets ?? 0
+  const ru = server?.ru_tickets ?? 0
+  const total = Math.max(1, us + ru)
+  const usPct = Math.round((us / total) * 100)
+  const theme = MAP_THEMES[server?.map_id ?? ''] ?? {
+    from: '#132433',
+    via: '#223644',
+    to: '#0d1721',
+  }
+
+  return (
+    <section className="hud-card rounded-lg p-4">
+      <h2 className="hud-title text-sm font-bold text-slate-100">{t.matchTitle}</h2>
+
+      {/* Tactical Map Banner with Radar Overlay */}
+      <div
+        className="relative mt-3 h-36 overflow-hidden rounded-md border border-[#233c52]"
+        style={{
+          background: `linear-gradient(135deg, ${theme.from} 0%, ${theme.via} 55%, ${theme.to} 100%)`,
+        }}
+      >
+        <div
+          className="absolute inset-0 opacity-25"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(34,211,238,0.08) 0px, rgba(34,211,238,0.08) 1px, transparent 1px, transparent 4px)',
+          }}
+        />
+        <svg
+          viewBox="0 0 420 150"
+          className="absolute inset-0 h-full w-full opacity-45"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path d="M0 115 L55 88 L110 96 L175 68 L235 84 L300 58 L365 76 L420 62 L420 150 L0 150 Z" fill="#0b141e" />
+          <path d="M0 126 L75 106 L150 118 L220 98 L315 112 L420 94 L420 150 L0 150 Z" fill="#081018" />
+        </svg>
+
+        <svg
+          viewBox="0 0 120 120"
+          className="absolute -right-2 top-2 h-28 w-28 opacity-80"
+          aria-hidden="true"
+        >
+          <circle cx="60" cy="60" r="48" fill="rgba(14, 116, 144, 0.14)" stroke="#22d3ee" strokeOpacity="0.45" strokeWidth="1" />
+          <circle cx="60" cy="60" r="32" fill="none" stroke="#22d3ee" strokeOpacity="0.35" strokeWidth="1" />
+          <circle cx="60" cy="60" r="16" fill="none" stroke="#22d3ee" strokeOpacity="0.35" strokeWidth="1" />
+          <line x1="60" y1="10" x2="60" y2="110" stroke="#22d3ee" strokeOpacity="0.3" strokeWidth="1" />
+          <line x1="10" y1="60" x2="110" y2="60" stroke="#22d3ee" strokeOpacity="0.3" strokeWidth="1" />
+          <path d="M60 60 L96 34 A48 48 0 0 1 108 60 Z" fill="#22d3ee" fillOpacity="0.22" />
+          <circle cx="78" cy="46" r="2.5" fill="#22d3ee" />
+          <circle cx="44" cy="70" r="2.5" fill="#f26b1d" />
+          <circle cx="60" cy="60" r="2.5" fill="#e2e8f0" />
+        </svg>
+
+        <div className="relative z-10 flex items-center justify-between bg-gradient-to-b from-black/75 to-transparent px-3 py-2">
+          <span className="hud-title text-xs font-semibold text-white">
+            {t.matchCurrentMapPrefix} {server?.map_name ?? t.matchOffline}{' '}
+            {server?.map_id ? `(${server.map_id})` : ''}
+          </span>
+        </div>
+
+        <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 py-2">
+          <span className="text-xs font-medium text-slate-200">
+            {server
+              ? `${server.gamemode_label} (${status?.meta.tickrate ?? '60Hz'})`
+              : t.matchUnavailable}
+          </span>
+          <span className="font-mono text-sm font-bold text-white">
+            {server ? fmtRoundTime(server.round_time_seconds) : '00:00'}
+          </span>
+        </div>
+      </div>
+
+      {/* Tickets bar */}
+      <div className="mt-3.5">
+        <div className="flex items-center justify-between font-display text-xs font-bold tracking-wider">
+          <span className="text-cyan-300">{t.teamUS}: {us}</span>
+          <span className="text-[#f26b1d]">{t.teamRU}: {ru}</span>
+        </div>
+        <div className="mt-1.5 flex h-2.5 overflow-hidden rounded-full bg-[#132230] p-[1px]">
+          <div
+            className="h-full rounded-l-full bg-gradient-to-r from-cyan-500 to-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.65)] transition-all duration-500"
+            style={{ width: `${usPct}%` }}
+          />
+          <div
+            className="h-full rounded-r-full bg-gradient-to-r from-orange-600 to-[#f26b1d] shadow-[0_0_12px_rgba(242,107,29,0.65)] transition-all duration-500"
+            style={{ width: `${100 - usPct}%` }}
+          />
+        </div>
+      </div>
+    </section>
+  )
+}

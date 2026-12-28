@@ -1,0 +1,268 @@
+"""Background RCON poller, bot filter, and monthly ranking accumulator."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import logging
+import threading
+import time
+from typing import Any
+
+from .config import Settings
+from .db import RankingStore, current_month_key
+from .rcon import FrostbiteRconClient, RconError
+
+logger = logging.getLogger("bf3panel.collector")
+
+
+def is_bot_player(player: dict[str, Any], bot_prefixes: tuple[str, ...]) -> bool:
+    """Identify fun-bots / AI players so they stay separate from human scoreboards and rankings."""
+    name = str(player.get("name") or "").strip().lower()
+    guid = str(player.get("guid") or "").strip().lower()
+    if any(name.startswith(prefix) for prefix in bot_prefixes):
+        return True
+    if guid.startswith("bot") or guid == "00000000000000000000000000000000":
+        return True
+    return False
+
+
+@dataclass
+class _PlayerPrevState:
+    kills: int
+    deaths: int
+    score: int
+    team_id: int
+    name: str
+    seen_at: float
+
+
+class ServerCollector:
+    """Polls Frostbite RCON periodically, caches live state, and updates monthly rankings."""
+
+    def __init__(self, settings: Settings, store: RankingStore, rcon: FrostbiteRconClient) -> None:
+        self._settings = settings
+        self._store = store
+        self._rcon = rcon
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+        self._snapshot: dict[str, Any] = self._offline_snapshot("Initializing...")
+        self._prev_players: dict[str, _PlayerPrevState] = {}
+        self._prev_round_sig: tuple[str, int, int] | None = None
+        self._prev_team_scores: tuple[int, int] = (0, 0)
+        self._last_rank_flush: float = time.monotonic()
+
+    def _meta(self) -> dict[str, Any]:
+        return {
+            "title": self._settings.server_title,
+            "subtitle": self._settings.server_subtitle,
+            "join_address": self._settings.server_join_address,
+            "tickrate": self._settings.server_tickrate,
+            "vu_version": self._settings.server_vu_version,
+            "mods": list(self._settings.server_mods),
+            "rules": list(self._settings.server_rules),
+            "footer_text": self._settings.footer_text,
+            "default_locale": self._settings.default_locale,
+            "bot_difficulty": self._settings.bot_difficulty,
+        }
+
+    def _offline_snapshot(self, error: str) -> dict[str, Any]:
+        return {
+            "online": False,
+            "error": error,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "meta": self._meta(),
+            "server": None,
+            "current_map_index": -1,
+            "next_map_index": -1,
+            "map_list": [],
+            "players": {"us": [], "ru": [], "unassigned": [], "total_humans": 0},
+            "bots": {"count": 0, "names": []},
+        }
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._run_loop, name="rcon-collector", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=3.0)
+
+    def _run_loop(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                self.poll_once()
+            except Exception as exc:  # pragma: no cover - defensive loop guard
+                logger.warning("Unexpected collector error: %s", exc)
+            self._stop_event.wait(self._settings.poll_interval_seconds)
+
+    def poll_once(self) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        try:
+            raw = self._rcon.fetch_snapshot()
+        except RconError as exc:
+            logger.warning("RCON poll failed: %s", exc)
+            snap = self._offline_snapshot(str(exc))
+            with self._lock:
+                self._snapshot = snap
+            return snap
+
+        rcon_ms = round((time.perf_counter() - t0) * 1000)
+        return self.process_raw_snapshot(raw, rcon_ms=rcon_ms)
+
+    def process_raw_snapshot(self, raw: dict[str, Any], rcon_ms: int = 0) -> dict[str, Any]:
+        now = time.monotonic()
+        server = raw["server"]
+        all_players = raw.get("players", [])
+
+        humans: list[dict[str, Any]] = []
+        bots: list[dict[str, Any]] = []
+        for p in all_players:
+            if is_bot_player(p, self._settings.bot_prefixes):
+                bots.append(p)
+            else:
+                humans.append(p)
+
+        self._accumulate_monthly_stats(server, humans, now)
+
+        us_players = sorted(
+            [p for p in humans if p["team_id"] == 1],
+            key=lambda x: (-x["score"], -x["kills"], x["name"]),
+        )
+        ru_players = sorted(
+            [p for p in humans if p["team_id"] == 2],
+            key=lambda x: (-x["score"], -x["kills"], x["name"]),
+        )
+        unassigned = sorted(
+            [p for p in humans if p["team_id"] not in (1, 2)],
+            key=lambda x: (-x["score"], x["name"]),
+        )
+
+        # Average human ping in-game (None when server has no human players)
+        human_pings = [p["ping"] for p in humans if 0 < p["ping"] < 999]
+        display_ping = round(sum(human_pings) / len(human_pings)) if human_pings else None
+
+        snap = {
+            "online": True,
+            "error": None,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "rcon_latency_ms": rcon_ms,
+            "display_ping_ms": display_ping,
+            "meta": self._meta(),
+            "server": server,
+            "current_map_index": raw.get("current_map_index", -1),
+            "next_map_index": raw.get("next_map_index", -1),
+            "map_list": raw.get("map_list", []),
+            "players": {
+                "us": us_players,
+                "ru": ru_players,
+                "unassigned": unassigned,
+                "total_humans": len(humans),
+            },
+            "bots": {
+                "count": len(bots),
+                "names": [b["name"] for b in bots],
+            },
+        }
+        with self._lock:
+            self._snapshot = snap
+        return snap
+
+    def _accumulate_monthly_stats(
+        self,
+        server: dict[str, Any],
+        humans: list[dict[str, Any]],
+        now: float,
+    ) -> None:
+        month = current_month_key()
+        round_sig = (
+            str(server.get("map_id", "")),
+            int(server.get("rounds_played", 0)),
+            int(server.get("round_time_seconds", 0)),
+        )
+        round_changed = False
+        winning_team = 0
+        if self._prev_round_sig is not None:
+            prev_map, prev_round, prev_time = self._prev_round_sig
+            if round_sig[0] != prev_map or round_sig[1] != prev_round or round_sig[2] + 15 < prev_time:
+                round_changed = True
+                prev_us, prev_ru = self._prev_team_scores
+                if prev_us > prev_ru:
+                    winning_team = 1
+                elif prev_ru > prev_us:
+                    winning_team = 2
+
+        current_keys: set[str] = set()
+        for p in humans:
+            key = (p.get("guid") or p["name"]).strip().lower()
+            if not key:
+                continue
+            current_keys.add(key)
+            prev = self._prev_players.get(key)
+            kills = int(p.get("kills", 0))
+            deaths = int(p.get("deaths", 0))
+            score = int(p.get("score", 0))
+            team_id = int(p.get("team_id", 0))
+
+            if prev is None:
+                kills_d = kills
+                deaths_d = deaths
+                score_d = score
+                secs_d = self._settings.poll_interval_seconds
+                win_d = 0
+            else:
+                kills_d = kills - prev.kills if kills >= prev.kills else kills
+                deaths_d = deaths - prev.deaths if deaths >= prev.deaths else deaths
+                score_d = score - prev.score if score >= prev.score else score
+                secs_d = min(max(1, int(round(now - prev.seen_at))), 60)
+                win_d = 1 if (round_changed and winning_team in (1, 2) and prev.team_id == winning_team) else 0
+
+            if kills_d > 0 or deaths_d > 0 or score_d > 0 or secs_d > 0 or win_d > 0:
+                self._store.add_player_delta(
+                    month=month,
+                    player_key=key,
+                    player_name=p["name"],
+                    kills_delta=kills_d,
+                    deaths_delta=deaths_d,
+                    score_delta=score_d,
+                    play_seconds_delta=secs_d,
+                    wins_delta=win_d,
+                )
+
+            self._prev_players[key] = _PlayerPrevState(
+                kills=kills,
+                deaths=deaths,
+                score=score,
+                team_id=team_id,
+                name=p["name"],
+                seen_at=now,
+            )
+
+        # Prune players who disconnected
+        for stale in list(self._prev_players.keys()):
+            if stale not in current_keys:
+                del self._prev_players[stale]
+
+        self._prev_round_sig = round_sig
+        self._prev_team_scores = (int(server.get("us_tickets", 0)), int(server.get("ru_tickets", 0)))
+
+        if now - self._last_rank_flush >= self._settings.rank_flush_interval_seconds:
+            self._last_rank_flush = now
+
+    def get_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._snapshot)
+
+    def seconds_until_next_rank_refresh(self) -> int:
+        elapsed = time.monotonic() - self._last_rank_flush
+        remaining = self._settings.rank_flush_interval_seconds - int(elapsed)
+        if remaining <= 0:
+            self._last_rank_flush = time.monotonic()
+            return self._settings.rank_flush_interval_seconds
+        return remaining

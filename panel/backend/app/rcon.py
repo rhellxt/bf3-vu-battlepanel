@@ -1,0 +1,273 @@
+"""Frostbite 2 binary TCP RCON client for Battlefield 3 / Venice Unleashed."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import socket
+import struct
+from typing import Any
+
+from .maps_catalog import gamemode_display_name, map_display_name, squad_display_name
+
+
+class RconError(Exception):
+    """Raised when RCON transport, authentication, or command execution fails."""
+
+
+def encode_packet(words: list[str], sequence: int = 1, is_response: bool = False) -> bytes:
+    """Encode a Frostbite 2 RCON packet."""
+    body = bytearray()
+    for word in words:
+        encoded = word.encode("utf-8")
+        body.extend(struct.pack("<I", len(encoded)))
+        body.extend(encoded)
+        body.append(0)
+    header_seq = sequence & 0x3FFFFFFF
+    if is_response:
+        header_seq |= 0x80000000
+    total_size = 12 + len(body)
+    return struct.pack("<III", header_seq, total_size, len(words)) + bytes(body)
+
+
+def _recv_exact(sock: socket.socket, size: int) -> bytes:
+    chunks = bytearray()
+    while len(chunks) < size:
+        chunk = sock.recv(size - len(chunks))
+        if not chunk:
+            raise RconError("RCON connection closed unexpectedly")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def decode_packet(sock: socket.socket) -> tuple[int, list[str]]:
+    """Read and decode a single Frostbite 2 RCON packet from a TCP socket."""
+    header = _recv_exact(sock, 12)
+    seq, total_size, num_words = struct.unpack("<III", header)
+    if total_size < 12 or total_size > 1_048_576:
+        raise RconError(f"Invalid RCON packet size: {total_size}")
+    payload = _recv_exact(sock, total_size - 12)
+    words: list[str] = []
+    pos = 0
+    for _ in range(num_words):
+        if pos + 4 > len(payload):
+            raise RconError("Truncated RCON word length")
+        word_len = struct.unpack("<I", payload[pos : pos + 4])[0]
+        pos += 4
+        if pos + word_len + 1 > len(payload):
+            raise RconError("Truncated RCON word payload")
+        words.append(payload[pos : pos + word_len].decode("utf-8", errors="replace"))
+        pos += word_len + 1
+    return seq, words
+
+
+def _to_int(value: str, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_server_info(words: list[str]) -> dict[str, Any]:
+    """Parse Frostbite 2 `serverInfo` response words into a structured dict."""
+    if not words or words[0] != "OK" or len(words) < 10:
+        raise RconError(f"Unexpected serverInfo response: {words[:4]}")
+
+    server_name = words[1]
+    player_count = _to_int(words[2])
+    max_players = _to_int(words[3])
+    gamemode = words[4]
+    map_id = words[5]
+    rounds_played = _to_int(words[6])
+    rounds_total = _to_int(words[7])
+    num_teams = _to_int(words[8])
+
+    idx = 9
+    team_scores: list[int] = []
+    for _ in range(max(0, num_teams)):
+        if idx < len(words):
+            team_scores.append(_to_int(words[idx]))
+            idx += 1
+
+    target_score = _to_int(words[idx]) if idx < len(words) else 0
+    idx += 1
+    online_state = words[idx] if idx < len(words) else ""
+    idx += 1
+    ranked = words[idx].lower() == "true" if idx < len(words) else False
+    idx += 1
+    punkbuster = words[idx].lower() == "true" if idx < len(words) else False
+    idx += 1
+    has_password = words[idx].lower() == "true" if idx < len(words) else False
+    idx += 1
+    uptime_seconds = _to_int(words[idx]) if idx < len(words) else 0
+    idx += 1
+    round_time_seconds = _to_int(words[idx]) if idx < len(words) else 0
+
+    return {
+        "server_name": server_name,
+        "player_count": player_count,
+        "max_players": max_players,
+        "gamemode": gamemode,
+        "gamemode_label": gamemode_display_name(gamemode),
+        "map_id": map_id,
+        "map_name": map_display_name(map_id),
+        "rounds_played": rounds_played,
+        "rounds_total": rounds_total,
+        "us_tickets": team_scores[0] if len(team_scores) > 0 else 0,
+        "ru_tickets": team_scores[1] if len(team_scores) > 1 else 0,
+        "team_scores": team_scores,
+        "target_score": target_score,
+        "online_state": online_state,
+        "ranked": ranked,
+        "punkbuster": punkbuster,
+        "has_password": has_password,
+        "uptime_seconds": uptime_seconds,
+        "round_time_seconds": round_time_seconds,
+    }
+
+
+def parse_players(words: list[str]) -> list[dict[str, Any]]:
+    """Parse Frostbite 2 `listPlayers all` response, stripping sensitive fields like IP."""
+    if not words or words[0] != "OK" or len(words) < 3:
+        raise RconError(f"Unexpected listPlayers response: {words[:4]}")
+
+    num_cols = _to_int(words[1])
+    if num_cols <= 0 or len(words) < 3 + num_cols:
+        return []
+    cols = words[2 : 2 + num_cols]
+    num_players = _to_int(words[2 + num_cols])
+    start = 3 + num_cols
+
+    players: list[dict[str, Any]] = []
+    for i in range(num_players):
+        row_start = start + i * num_cols
+        row = words[row_start : row_start + num_cols]
+        if len(row) < num_cols:
+            break
+        raw = dict(zip(cols, row))
+        squad_id = _to_int(raw.get("squadId", "0"))
+        players.append(
+            {
+                "name": raw.get("name", ""),
+                "guid": raw.get("guid") or raw.get("playerGuid") or "",
+                "team_id": _to_int(raw.get("teamId", "0")),
+                "squad_id": squad_id,
+                "squad_name": squad_display_name(squad_id),
+                "kills": _to_int(raw.get("kills", "0")),
+                "deaths": _to_int(raw.get("deaths", "0")),
+                "score": _to_int(raw.get("score", "0")),
+                "rank": _to_int(raw.get("rank", "0")),
+                "ping": _to_int(raw.get("ping", "0")),
+                "spectator": str(raw.get("spectator", "false")).lower() == "true",
+            }
+        )
+    return players
+
+
+def parse_map_list(words: list[str]) -> list[dict[str, Any]]:
+    """Parse Frostbite 2 `mapList.list` response."""
+    if not words or words[0] != "OK" or len(words) < 3:
+        raise RconError(f"Unexpected mapList.list response: {words[:4]}")
+
+    num_maps = _to_int(words[1])
+    words_per_map = max(1, _to_int(words[2], 3))
+    entries: list[dict[str, Any]] = []
+    idx = 3
+    for map_idx in range(num_maps):
+        chunk = words[idx : idx + words_per_map]
+        if len(chunk) < 2:
+            break
+        map_id = chunk[0]
+        gamemode = chunk[1]
+        rounds = _to_int(chunk[2], 1) if len(chunk) > 2 else 1
+        entries.append(
+            {
+                "index": map_idx,
+                "map_id": map_id,
+                "map_name": map_display_name(map_id),
+                "gamemode": gamemode,
+                "gamemode_label": gamemode_display_name(gamemode),
+                "rounds": rounds,
+            }
+        )
+        idx += words_per_map
+    return entries
+
+
+@dataclass
+class FrostbiteRconClient:
+    host: str
+    port: int
+    password: str
+    timeout: float = 4.0
+
+    def _run_session(self, commands: list[list[str]], authenticate: bool = True) -> list[list[str]]:
+        try:
+            sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        except OSError as exc:
+            raise RconError(f"Unable to connect to RCON {self.host}:{self.port}: {exc}") from exc
+
+        sock.settimeout(self.timeout)
+        seq = 1
+
+        def send(words: list[str]) -> list[str]:
+            nonlocal seq
+            sock.sendall(encode_packet(words, sequence=seq))
+            seq += 1
+            _, response = decode_packet(sock)
+            return response
+
+        try:
+            if authenticate:
+                if not self.password:
+                    raise RconError("RCON_PASSWORD is not configured")
+                salt_resp = send(["login.hashed"])
+                if not salt_resp or salt_resp[0] != "OK" or len(salt_resp) < 2:
+                    raise RconError(f"RCON login.hashed challenge failed: {salt_resp}")
+                salt = bytes.fromhex(salt_resp[1])
+                digest = hashlib.md5(salt + self.password.encode("utf-8")).hexdigest().upper()
+                auth_resp = send(["login.hashed", digest])
+                if not auth_resp or auth_resp[0] != "OK":
+                    raise RconError(f"RCON authentication failed: {auth_resp}")
+
+            return [send(cmd) for cmd in commands]
+        except OSError as exc:
+            raise RconError(f"RCON socket error: {exc}") from exc
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def execute(self, *words: str, authenticate: bool = True) -> list[str]:
+        return self._run_session([list(words)], authenticate=authenticate)[0]
+
+    def fetch_snapshot(self) -> dict[str, Any]:
+        """Fetch server info, version, map list, active indices, and players in one TCP session."""
+        responses = self._run_session(
+            [
+                ["version"],
+                ["serverInfo"],
+                ["mapList.getMapIndices"],
+                ["mapList.list"],
+                ["listPlayers", "all"],
+            ],
+            authenticate=True,
+        )
+        version_resp, info_resp, indices_resp, maplist_resp, players_resp = responses
+
+        server_info = parse_server_info(info_resp)
+        players = parse_players(players_resp)
+        maps = parse_map_list(maplist_resp)
+
+        current_idx = _to_int(indices_resp[1], -1) if len(indices_resp) > 1 and indices_resp[0] == "OK" else -1
+        next_idx = _to_int(indices_resp[2], -1) if len(indices_resp) > 2 and indices_resp[0] == "OK" else -1
+
+        return {
+            "version": version_resp[2] if len(version_resp) > 2 and version_resp[0] == "OK" else "",
+            "server": server_info,
+            "current_map_index": current_idx,
+            "next_map_index": next_idx,
+            "map_list": maps,
+            "players": players,
+        }

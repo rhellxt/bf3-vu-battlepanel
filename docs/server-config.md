@@ -1,0 +1,94 @@
+# Server Configuration & Mods
+
+This document describes the Battlefield 3: Venice Unleashed (BF3 VU) runtime configuration, map
+rotation, installed mods, and Frostbite RCON interface.
+
+## Instance directory layout
+
+Inside the Pelican server volume (`/home/container`):
+
+```text
+/home/container/vu/
+├── client/                  # VU binaries (vu.com, vu.exe, cacert.pem)
+└── instance/
+    ├── server.key           # Private VU instance key (NEVER commit)
+    ├── logs/                # Server and mod logs
+    └── Admin/
+        ├── Startup.txt      # Startup variables and VU commands
+        ├── MapList.txt      # Map and gamemode rotation
+        ├── ModList.txt      # Enabled VU mods (one folder name per line)
+        ├── BanList.txt      # Active bans
+        └── Mods/            # Installed VU mod directories
+```
+
+## Runtime parameters
+
+- **Tickrate / Frequency:** `high60` (60Hz)
+- **Max Players:** `32`
+- **Timezone:** `America/Sao_Paulo`
+- **Auto-update:** disabled (`-noUpdate`) for predictable restarts
+- **Visibility:** listed (`UNLISTED=0`)
+
+## Startup configuration (`Admin/Startup.txt`)
+
+Panel-managed variables (injected/owned by Pelican — never hardcode real values in git):
+
+- `admin.password <RCON_PASSWORD>`
+- `vars.serverName "<SERVER_NAME>"`
+- `vars.gamePassword <SERVER_PASSWORD>`
+
+Active gameplay and VU overrides:
+
+| Setting | Value | Effect |
+| :--- | :--- | :--- |
+| `vars.roundStartPlayerCount` | `1` | Starts rounds immediately with 1+ player |
+| `vars.roundRestartPlayerCount` | `0` | Does not reset round when players leave |
+| `vars.autoBalance` | `false` | Disables automatic team shuffling |
+| `vars.friendlyFire` | `true` | Enables friendly fire |
+| `vars.idleTimeout` | `0` | Disables AFK kick |
+| `vars.gameModeCounter` | `100` | Default 100% ticket count |
+| `vars.vehicleSpawnDelay` | `100` | Default 100% vehicle respawn delay |
+| `vu.ColorCorrectionEnabled` | `false` | Removes BF3 blue tint color grading |
+| `vu.SunFlareEnabled` | `false` | Disables blinding sun flare |
+
+## Map rotation (`Admin/MapList.txt`)
+
+Format: `<MapID> <GamemodeID> <Rounds>`
+
+Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `ConquestLarge0`,
+`RushLarge0`, `TeamDeathMatch0`, 1 round each — 36 entries total):
+
+| Map ID | Map Name |
+| :--- | :--- |
+| `MP_001` | Grand Bazaar |
+| `MP_003` | Tehran Highway |
+| `MP_007` | Caspian Border |
+| `MP_011` | Seine Crossing |
+| `MP_012` | Operation Firestorm |
+| `MP_013` | Damavand Peak |
+| `MP_017` | Noshahr Canals |
+| `MP_018` | Kharg Island |
+| `MP_Subway` | Operation Metro |
+
+## Installed VU mods (`Admin/ModList.txt`)
+
+1. **`gameAdmin`** — In-game administration commands and permissions.
+2. **`BetterIngameAdmin`** — Enhanced in-game admin UI and controls.
+3. **`fun-bots`** — AI bots support for filling matches with fewer human players.
+
+## Frostbite 2 RCON protocol overview
+
+BF3 VU exposes the standard Frostbite 2 binary TCP protocol on port `47200/tcp`:
+
+- **Framing:** 4-byte little-endian `sequence` (bit 30 = from server, bit 31 = is response), 4-byte
+  total packet size, 4-byte word count, followed by length-prefixed null-terminated UTF-8 strings.
+- **Authentication:** challenge-response via `login.hashed` (MD5 of salt + RCON password) or
+  `login.plainText` over trusted local/Docker network.
+- **Common commands used by the web panel:**
+  - `serverInfo` — server name, player count, max players, gamemode, map, rounds, scores, uptime.
+  - `listPlayers all` — connected players with team, squad, kills, deaths, score, ping, GUID.
+  - `mapList.list` / `mapList.getMapIndices` / `mapList.setNextMapIndex` / `mapList.runNextRound` /
+    `mapList.restartRound` — map control.
+  - `admin.say <message> <players>` / `admin.yell <message> [duration] [players]` — in-game chat and
+    center-screen announcements.
+  - `admin.kickPlayer` / `admin.movePlayer` / `admin.killPlayer` / `banList.add` — player moderation.

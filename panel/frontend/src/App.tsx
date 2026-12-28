@@ -1,0 +1,363 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from './api'
+import { AdminBar } from './components/AdminBar'
+import { Header } from './components/Header'
+import { LoginModal } from './components/LoginModal'
+import { MapRotationCard } from './components/MapRotationCard'
+import { MatchCard } from './components/MatchCard'
+import { RankingCard } from './components/RankingCard'
+import { RulesView } from './components/RulesView'
+import { ScoreboardCard } from './components/ScoreboardCard'
+import { getMessages, LOCALE_STORAGE_KEY, normalizeLocale, type Locale } from './i18n'
+import type { ActiveTab, AuditEntry, AuthState, RankingsResponse, ServerStatus } from './types'
+
+export default function App() {
+  const [status, setStatus] = useState<ServerStatus | null>(null)
+  const [clientPingMs, setClientPingMs] = useState<number | null>(null)
+  const [rankings, setRankings] = useState<RankingsResponse | null>(null)
+  const [countdown, setCountdown] = useState(300)
+  const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null })
+  const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard')
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [locale, setLocale] = useState<Locale>(() => {
+    try {
+      const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY)
+      if (saved) return normalizeLocale(saved)
+    } catch {
+      // ignore storage errors
+    }
+    return 'en'
+  })
+  const [hasUserLocale, setHasUserLocale] = useState<boolean>(() => {
+    try {
+      return Boolean(window.localStorage.getItem(LOCALE_STORAGE_KEY))
+    } catch {
+      return false
+    }
+  })
+
+  const t = getMessages(locale)
+
+  const handleToggleLocale = useCallback(() => {
+    setLocale((prev) => {
+      const next: Locale = prev === 'en' ? 'pt-BR' : 'en'
+      try {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, next)
+      } catch {
+        // ignore
+      }
+      setHasUserLocale(true)
+      return next
+    })
+  }, [])
+
+  // Apply backend DEFAULT_LOCALE if user hasn't picked a language manually
+  useEffect(() => {
+    if (!hasUserLocale && status?.meta.default_locale) {
+      setLocale(normalizeLocale(status.meta.default_locale))
+    }
+  }, [hasUserLocale, status?.meta.default_locale])
+
+  // Keep <html lang> and document.title in sync with branding & locale
+  useEffect(() => {
+    document.documentElement.lang = locale
+    const title = status?.meta.title ?? 'BF3 VU Server'
+    const tick = status?.meta.tickrate ? ` ${status.meta.tickrate}` : ''
+    document.title = `${title} — Venice Unleashed${tick}`
+  }, [locale, status?.meta.title, status?.meta.tickrate])
+
+  const notify = useCallback((kind: 'ok' | 'err', text: string) => {
+    setToast({ kind, text })
+    window.setTimeout(() => {
+      setToast((curr) => (curr?.text === text ? null : curr))
+    }, 4000)
+  }, [])
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const t0 = performance.now()
+      const data = await api.getStatus()
+      const rtt = Math.max(1, Math.round(performance.now() - t0))
+      setClientPingMs(rtt)
+      setStatus(data)
+    } catch {
+      // Keep last known snapshot on transient fetch error
+    }
+  }, [])
+
+  const refreshRankings = useCallback(async () => {
+    try {
+      const data = await api.getRankings(20)
+      setRankings(data)
+      setCountdown(data.next_update_seconds)
+    } catch {
+      // ignore transient error
+    }
+  }, [])
+
+  const refreshAudit = useCallback(async () => {
+    try {
+      const data = await api.getAudit()
+      setAudit(data.entries)
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshStatus()
+    void refreshRankings()
+    api
+      .getMe()
+      .then((me) => setAuth(me))
+      .catch(() => {})
+
+    const statusTimer = window.setInterval(() => void refreshStatus(), 5000)
+    const rankTimer = window.setInterval(() => void refreshRankings(), 30000)
+    const tickTimer = window.setInterval(() => {
+      setCountdown((c) => (c > 0 ? c - 1 : 0))
+    }, 1000)
+
+    return () => {
+      window.clearInterval(statusTimer)
+      window.clearInterval(rankTimer)
+      window.clearInterval(tickTimer)
+    }
+  }, [refreshStatus, refreshRankings])
+
+  useEffect(() => {
+    if (auth.authenticated && activeTab === 'admin') {
+      void refreshAudit()
+    }
+  }, [auth.authenticated, activeTab, refreshAudit])
+
+  const runAdmin = async (fn: () => Promise<unknown>, successMsg: string) => {
+    setBusy(true)
+    try {
+      await fn()
+      notify('ok', successMsg)
+      await refreshStatus()
+      if (activeTab === 'admin') await refreshAudit()
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleLogin = async (username: string, password: string) => {
+    const res = await api.login(username, password)
+    setAuth(res)
+    notify('ok', t.toastAuthOk(res.username ?? username))
+  }
+
+  const handleLogout = async () => {
+    await api.logout()
+    setAuth({ authenticated: false, username: null })
+    if (activeTab === 'admin') setActiveTab('dashboard')
+    notify('ok', t.toastLogoutOk)
+  }
+
+  const footerLine =
+    status?.meta.footer_text ||
+    t.footerDefault(status?.meta.title ?? 'BF3 VU SERVER', status?.meta.tickrate ?? '60Hz')
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Header
+        status={status}
+        clientPingMs={clientPingMs}
+        auth={auth}
+        activeTab={activeTab}
+        locale={locale}
+        t={t}
+        onToggleLocale={handleToggleLocale}
+        onSelectTab={setActiveTab}
+        onOpenLogin={() => setLoginOpen(true)}
+        onLogout={() => void handleLogout()}
+      />
+
+      {toast && (
+        <div className="fixed right-4 bottom-4 z-50">
+          <div
+            className={`rounded-md border px-4 py-2.5 text-xs font-semibold shadow-xl backdrop-blur ${
+              toast.kind === 'ok'
+                ? 'border-emerald-500/50 bg-emerald-950/90 text-emerald-200'
+                : 'border-red-500/50 bg-red-950/90 text-red-200'
+            }`}
+          >
+            {toast.text}
+          </div>
+        </div>
+      )}
+
+      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-4">
+        {status && !status.online && (
+          <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-3 text-xs text-red-200">
+            <strong>{t.offlineBannerTitle}</strong>{' '}
+            {status.error ? `${t.offlineBannerDetail} ${status.error}` : ''}
+          </div>
+        )}
+
+        {auth.authenticated && activeTab !== 'admin' && (
+          <AdminBar
+            busy={busy}
+            locale={locale}
+            t={t}
+            onSendMessage={(payload) =>
+              runAdmin(() => api.sendMessage(payload), t.toastMessageSent)
+            }
+            onRestartRound={() => runAdmin(() => api.restartRound(), t.toastRoundRestarted)}
+            onNextRound={() => runAdmin(() => api.nextRound(), t.toastNextRound)}
+          />
+        )}
+
+        {activeTab === 'dashboard' && (
+          <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)_380px]">
+            <div className="flex flex-col gap-4">
+              <MatchCard status={status} t={t} />
+              <MapRotationCard
+                status={status}
+                isAdmin={auth.authenticated}
+                busy={busy}
+                t={t}
+                onSwitchMap={(idx) =>
+                  void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)
+                }
+                onSetNextMap={(idx) =>
+                  void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
+                }
+              />
+            </div>
+
+            <ScoreboardCard
+              status={status}
+              isAdmin={auth.authenticated}
+              busy={busy}
+              locale={locale}
+              t={t}
+              onMovePlayer={(name, team) =>
+                void runAdmin(
+                  () => api.movePlayer(name, team),
+                  t.toastPlayerMoved(name, team === 1 ? t.teamUS : t.teamRU),
+                )
+              }
+              onKillPlayer={(name) =>
+                void runAdmin(() => api.killPlayer(name), t.toastPlayerKilled(name))
+              }
+              onKickPlayer={(name) => {
+                const reason = window.prompt(t.promptKickReason(name), t.promptKickDefault)
+                if (reason !== null) {
+                  void runAdmin(
+                    () => api.kickPlayer(name, reason || 'Admin kick'),
+                    t.toastPlayerKicked(name),
+                  )
+                }
+              }}
+            />
+
+            <RankingCard
+              rankings={rankings}
+              countdownSeconds={countdown}
+              locale={locale}
+              t={t}
+            />
+          </div>
+        )}
+
+        {activeTab === 'scoreboard' && (
+          <ScoreboardCard
+            status={status}
+            isAdmin={auth.authenticated}
+            busy={busy}
+            locale={locale}
+            t={t}
+            onMovePlayer={(name, team) =>
+              void runAdmin(
+                () => api.movePlayer(name, team),
+                t.toastPlayerMoved(name, team === 1 ? t.teamUS : t.teamRU),
+              )
+            }
+            onKillPlayer={(name) =>
+              void runAdmin(() => api.killPlayer(name), t.toastPlayerKilled(name))
+            }
+            onKickPlayer={(name) => {
+              const reason = window.prompt(t.promptKickReason(name), t.promptKickDefault)
+              if (reason !== null) {
+                void runAdmin(
+                  () => api.kickPlayer(name, reason || 'Admin kick'),
+                  t.toastPlayerKicked(name),
+                )
+              }
+            }}
+          />
+        )}
+
+        {activeTab === 'maps' && (
+          <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
+            <MatchCard status={status} t={t} />
+            <MapRotationCard
+              status={status}
+              isAdmin={auth.authenticated}
+              busy={busy}
+              t={t}
+              expandedFull
+              onSwitchMap={(idx) => void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)}
+              onSetNextMap={(idx) =>
+                void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
+              }
+            />
+          </div>
+        )}
+
+        {activeTab === 'ranking' && (
+          <RankingCard rankings={rankings} countdownSeconds={countdown} locale={locale} t={t} />
+        )}
+
+        {activeTab === 'rules' && <RulesView status={status} t={t} />}
+
+        {activeTab === 'admin' && auth.authenticated && (
+          <AdminBar
+            busy={busy}
+            locale={locale}
+            t={t}
+            fullMode
+            auditEntries={audit}
+            onSendMessage={(payload) =>
+              runAdmin(() => api.sendMessage(payload), t.toastMessageSent)
+            }
+            onRestartRound={() => runAdmin(() => api.restartRound(), t.toastRoundRestarted)}
+            onNextRound={() => runAdmin(() => api.nextRound(), t.toastNextRound)}
+            onRawRcon={async (cmd) => {
+              setBusy(true)
+              try {
+                const res = await api.rawRcon(cmd)
+                await refreshAudit()
+                return res.response
+              } catch (err) {
+                notify('err', err instanceof Error ? err.message : t.errRcon)
+                return ['ERROR']
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+        )}
+      </main>
+
+      <footer className="border-t border-[#152738] bg-[#081018]/90 py-3 text-center text-[11px] text-slate-400">
+        {footerLine}
+      </footer>
+
+      <LoginModal
+        open={loginOpen}
+        t={t}
+        onClose={() => setLoginOpen(false)}
+        onSubmit={handleLogin}
+      />
+    </div>
+  )
+}

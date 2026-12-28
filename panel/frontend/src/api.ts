@@ -1,0 +1,88 @@
+import type { AuditEntry, AuthState, RankingsResponse, ServerStatus } from './types'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  })
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`
+    try {
+      const data = await res.json()
+      if (data?.detail) detail = String(data.detail)
+    } catch {
+      // ignore non-JSON error
+    }
+    throw new Error(detail)
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  getStatus: () => request<ServerStatus>('/api/status'),
+  getRankings: (limit = 20) => request<RankingsResponse>(`/api/rankings?limit=${limit}`),
+  getMe: () => request<AuthState>('/api/auth/me'),
+  login: (username: string, password: string) =>
+    request<AuthState>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () =>
+    request<AuthState>('/api/auth/logout', {
+      method: 'POST',
+    }),
+  switchMap: (index: number) =>
+    request<{ ok: boolean }>('/api/admin/map/switch', {
+      method: 'POST',
+      body: JSON.stringify({ index }),
+    }),
+  setNextMap: (index: number) =>
+    request<{ ok: boolean }>('/api/admin/map/next', {
+      method: 'POST',
+      body: JSON.stringify({ index }),
+    }),
+  restartRound: () =>
+    request<{ ok: boolean }>('/api/admin/round/restart', {
+      method: 'POST',
+    }),
+  nextRound: () =>
+    request<{ ok: boolean }>('/api/admin/round/next', {
+      method: 'POST',
+    }),
+  sendMessage: (payload: {
+    kind: 'say' | 'yell'
+    message: string
+    target: 'all' | 'team' | 'player'
+    target_value?: string
+    duration?: number
+  }) =>
+    request<{ ok: boolean }>('/api/admin/message', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  kickPlayer: (player_name: string, reason: string) =>
+    request<{ ok: boolean }>('/api/admin/player/kick', {
+      method: 'POST',
+      body: JSON.stringify({ player_name, reason }),
+    }),
+  killPlayer: (player_name: string) =>
+    request<{ ok: boolean }>('/api/admin/player/kill', {
+      method: 'POST',
+      body: JSON.stringify({ player_name }),
+    }),
+  movePlayer: (player_name: string, team_id: number) =>
+    request<{ ok: boolean }>('/api/admin/player/move', {
+      method: 'POST',
+      body: JSON.stringify({ player_name, team_id, squad_id: 0 }),
+    }),
+  rawRcon: (command: string) =>
+    request<{ ok: boolean; response: string[] }>('/api/admin/rcon', {
+      method: 'POST',
+      body: JSON.stringify({ command }),
+    }),
+  getAudit: () => request<{ entries: AuditEntry[] }>('/api/admin/audit'),
+}

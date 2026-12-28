@@ -1,0 +1,43 @@
+# Private local context (IPs, container IDs, host paths, operational notes)
+context.md
+backups/
+private/
+
+# Secrets, tokens, keys and BF3/VU license files
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.dlf
+token.txt
+*secret*
+*password*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# Logs and local data
+*.log
+logs/
+data/
+*.sqlite
+*.db
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
