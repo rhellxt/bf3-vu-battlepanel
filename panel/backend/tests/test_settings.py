@@ -1,0 +1,56 @@
+"""Unit tests for SQLite panel settings and Startup.txt synchronization."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.db import RankingStore
+from app.startup_sync import sync_startup_vars
+
+
+def test_panel_settings_roundtrip(tmp_path: Path) -> None:
+    store = RankingStore(str(tmp_path / "panel.db"))
+    assert store.get_panel_settings() == {}
+
+    saved = store.set_panel_settings(
+        {
+            "title": "CUSTOM VU SERVER",
+            "rules": ["Rule 1", "Rule 2"],
+            "ranking_note": "Custom ranking info",
+        }
+    )
+    assert saved["title"] == "CUSTOM VU SERVER"
+    assert saved["rules"] == ["Rule 1", "Rule 2"]
+    assert saved["ranking_note"] == "Custom ranking info"
+
+    # Setting a key to None removes the override
+    after = store.set_panel_settings({"ranking_note": None})
+    assert "ranking_note" not in after
+    assert after["title"] == "CUSTOM VU SERVER"
+
+
+def test_sync_startup_vars_updates_and_protects_admin_password(tmp_path: Path) -> None:
+    startup = tmp_path / "Startup.txt"
+    startup.write_text(
+        'admin.password "topsecret"\n'
+        'vars.friendlyFire false\n'
+        'vars.serverName "Old Name"\n',
+        encoding="utf-8",
+    )
+
+    ok = sync_startup_vars(
+        str(startup),
+        {
+            "admin.password": "hacked",
+            "vars.friendlyFire": "true",
+            "vars.serverName": "New Cool Server",
+            "vu.ColorCorrectionEnabled": "false",
+        },
+    )
+    assert ok is True
+    content = startup.read_text(encoding="utf-8")
+    assert 'admin.password "topsecret"' in content
+    assert "hacked" not in content
+    assert "vars.friendlyFire true" in content
+    assert 'vars.serverName "New Cool Server"' in content
+    assert "vu.ColorCorrectionEnabled false" in content

@@ -4,6 +4,12 @@ Timeline of changes for `bf3server`.
 
 ## _Unreleased_
 
+- **Admin Panel & VU Controls:** Added categorized Admin Panel sections (`Actions & Console`,
+  `Branding & Text`, `Gameplay & Presets`, `Mods & Specs`) with SQLite-backed customizable rules,
+  ranking description, and branding, live `vars.serverName` sync, 1-click gameplay presets (Normal,
+  Hardcore, Infantry, Clean VU) and special mode launchers (Gun Master, TDM, Conquest, CTF), live
+  Frostbite/VU toggles, `vu.FrequencyMode` / `vu.Fps` telemetry, `modList.*` mod manager, and
+  optional `STARTUP_TXT_PATH` synchronization.
 - **Whitelabel & i18n:** Prepared the repository for public open-source release (MIT license,
   public `README.md` with Docker/Pelican/NPM quick start, configurable `SERVER_MODS`,
   `SERVER_RULES`, `FOOTER_TEXT`, and `DEFAULT_LOCALE`, bilingual `EN` / `PT-BR` UI with header

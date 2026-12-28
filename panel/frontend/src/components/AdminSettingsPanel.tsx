@@ -1,0 +1,793 @@
+import {
+  CheckCircle2,
+  Cpu,
+  Gamepad2,
+  Package,
+  RefreshCw,
+  Save,
+  Sliders,
+  Sparkles,
+  Terminal,
+} from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { api } from '../api'
+import type { Locale, Messages } from '../i18n'
+import type { AdminSettingsResponse, AuditEntry } from '../types'
+import { AdminBar } from './AdminBar'
+
+type AdminSection = 'actions' | 'branding' | 'gameplay' | 'mods'
+
+interface AdminSettingsPanelProps {
+  busy: boolean
+  locale: Locale
+  t: Messages
+  auditEntries: AuditEntry[]
+  onNotify: (kind: 'ok' | 'err', text: string) => void
+  onRefreshStatus: () => Promise<void>
+  onRefreshAudit: () => Promise<void>
+  onSendMessage: (payload: {
+    kind: 'say' | 'yell'
+    message: string
+    target: 'all' | 'team' | 'player'
+    target_value?: string
+    duration?: number
+  }) => Promise<void>
+  onRestartRound: () => Promise<void>
+  onNextRound: () => Promise<void>
+  onRawRcon: (command: string) => Promise<string[]>
+}
+
+const BOOL_VARS: {
+  key: string
+  en: string
+  pt: string
+  group: 'frostbite' | 'vu'
+}[] = [
+  { key: 'vars.friendlyFire', en: 'Friendly Fire', pt: 'Fogo Amigo (Friendly Fire)', group: 'frostbite' },
+  { key: 'vars.autoBalance', en: 'Auto Balance', pt: 'Auto-Balanceamento', group: 'frostbite' },
+  { key: 'vars.killCam', en: 'Kill Cam', pt: 'Killcam', group: 'frostbite' },
+  { key: 'vars.miniMap', en: 'Minimap', pt: 'Minimapa', group: 'frostbite' },
+  { key: 'vars.3dSpotting', en: '3D Spotting', pt: 'Spot 3D', group: 'frostbite' },
+  { key: 'vars.hud', en: 'HUD Enabled', pt: 'HUD Ativado', group: 'frostbite' },
+  { key: 'vars.regenerateHealth', en: 'Health Regen', pt: 'Regeneração de Vida', group: 'frostbite' },
+  { key: 'vars.vehicleSpawnAllowed', en: 'Vehicles Allowed', pt: 'Veículos Ativados', group: 'frostbite' },
+  { key: 'vu.ColorCorrectionEnabled', en: 'Blue Color Filter', pt: 'Filtro Azul (Color Correction)', group: 'vu' },
+  { key: 'vu.SunFlareEnabled', en: 'Sun Flare', pt: 'Brilho do Sol (Sun Flare)', group: 'vu' },
+  { key: 'vu.DestructionEnabled', en: 'Map Destruction', pt: 'Destruição de Mapa', group: 'vu' },
+  { key: 'vu.DesertingAllowed', en: 'Out-of-Bounds Allowed', pt: 'Permitir Fora de Área', group: 'vu' },
+]
+
+const GAMEPLAY_PRESET_CARDS = [
+  {
+    id: 'normal',
+    enTitle: 'Normal BF3',
+    ptTitle: 'Normal BF3',
+    enDesc: 'HUD, minimap, 3D spot, killcam, health regen, 100% HP, FF off.',
+    ptDesc: 'HUD, minimapa, spot 3D, killcam, regen, 100% HP e sem fogo amigo.',
+  },
+  {
+    id: 'hardcore',
+    enTitle: 'Hardcore',
+    ptTitle: 'Hardcore',
+    enDesc: 'No HUD/minimap/killcam/regen, 60% HP, Friendly Fire ON.',
+    ptDesc: 'Sem HUD/minimapa/killcam/regen, 60% HP e fogo amigo ativado.',
+  },
+  {
+    id: 'infantry',
+    enTitle: 'Infantry Only',
+    ptTitle: 'Somente Infantaria',
+    enDesc: 'Vehicles disabled, normal HUD and 100% HP.',
+    ptDesc: 'Veículos desativados, HUD normal e 100% de vida.',
+  },
+  {
+    id: 'clean_vu',
+    enTitle: 'Clean VU Visuals',
+    ptTitle: 'Visual VU Limpo',
+    enDesc: 'Disables blue tint and sun glare, keeps destruction ON.',
+    ptDesc: 'Remove filtro azul e brilho do sol, mantém destruição ativa.',
+  },
+]
+
+const MODE_PRESET_CARDS = [
+  { id: 'gunmaster_ziba', label: 'Gun Master · Ziba Tower', tag: 'CLOSE QUARTERS' },
+  { id: 'gunmaster_scrapmetal', label: 'Gun Master · Scrapmetal', tag: 'CLOSE QUARTERS' },
+  { id: 'tdm_metro', label: 'TDM · Operation Metro', tag: 'INFANTRY' },
+  { id: 'cq_caspian', label: 'Conquest Large · Caspian Border', tag: 'ALL-OUT WAR' },
+  { id: 'ctf_riverside', label: 'Capture the Flag · Op. Riverside', tag: 'END GAME' },
+]
+
+export function AdminSettingsPanel({
+  busy,
+  locale,
+  t,
+  auditEntries,
+  onNotify,
+  onRefreshStatus,
+  onRefreshAudit,
+  onSendMessage,
+  onRestartRound,
+  onNextRound,
+  onRawRcon,
+}: AdminSettingsPanelProps) {
+  const isPt = locale === 'pt-BR'
+  const [section, setSection] = useState<AdminSection>('actions')
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [cfg, setCfg] = useState<AdminSettingsResponse | null>(null)
+
+  // Branding form state
+  const [title, setTitle] = useState('')
+  const [subtitle, setSubtitle] = useState('')
+  const [joinAddress, setJoinAddress] = useState('')
+  const [footerText, setFooterText] = useState('')
+  const [rulesText, setRulesText] = useState('')
+  const [rankingNote, setRankingNote] = useState('')
+  const [syncServerName, setSyncServerName] = useState(true)
+
+  // Live vars editable fields
+  const [soldierHealth, setSoldierHealth] = useState('100')
+  const [ticketPct, setTicketPct] = useState('100')
+  const [serverMessage, setServerMessage] = useState('')
+  const [gamePassword, setGamePassword] = useState('')
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true)
+    try {
+      const data = await api.getAdminSettings()
+      setCfg(data)
+      setTitle(data.panel.title)
+      setSubtitle(data.panel.subtitle)
+      setJoinAddress(data.panel.join_address)
+      setFooterText(data.panel.footer_text)
+      setRulesText(data.panel.rules.join('\n'))
+      setRankingNote(data.panel.ranking_note)
+      setSoldierHealth(data.vars['vars.soldierHealth'] ?? '100')
+      setTicketPct(data.vars['vars.gameModeCounter'] ?? '100')
+      setServerMessage(data.vars['vars.serverMessage'] ?? '')
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setLoading(false)
+    }
+  }, [onNotify, t.errCommand])
+
+  useEffect(() => {
+    if (section !== 'actions' && !cfg) {
+      void loadSettings()
+    }
+  }, [section, cfg, loadSettings])
+
+  const handleSaveBranding = async (e: FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const rules = rulesText
+        .split('\n')
+        .map((r) => r.trim())
+        .filter(Boolean)
+      const res = await api.updatePanelSettings({
+        title,
+        subtitle,
+        join_address: joinAddress,
+        footer_text: footerText,
+        rules,
+        ranking_note: rankingNote,
+        sync_server_name: syncServerName,
+      })
+      const suffix = res.synced_startup
+        ? isPt
+          ? ' (+ Startup.txt)'
+          : ' (+ Startup.txt)'
+        : res.synced_rcon
+          ? isPt
+            ? ' (+ nome no jogo via RCON)'
+            : ' (+ in-game name via RCON)'
+          : ''
+      onNotify('ok', (isPt ? 'Configurações salvas!' : 'Panel settings saved!') + suffix)
+      await Promise.all([onRefreshStatus(), loadSettings(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleToggleVar = async (key: string, nextBool: boolean) => {
+    setSaving(true)
+    try {
+      const res = await api.updateServerVars({ [key]: nextBool ? 'true' : 'false' })
+      onNotify(
+        'ok',
+        `${key} = ${nextBool ? 'true' : 'false'}${res.synced_startup ? ' (+ Startup.txt)' : ''}`,
+      )
+      await Promise.all([loadSettings(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleSaveNumericVars = async (e: FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const payload: Record<string, string> = {
+        'vars.soldierHealth': soldierHealth,
+        'vars.gameModeCounter': ticketPct,
+        'vars.serverMessage': serverMessage,
+      }
+      if (gamePassword !== '') {
+        payload['vars.gamePassword'] = gamePassword === '-' ? '' : gamePassword
+      }
+      const res = await api.updateServerVars(payload)
+      setGamePassword('')
+      onNotify(
+        'ok',
+        (isPt ? 'Variáveis aplicadas via RCON!' : 'Variables applied via RCON!') +
+          (res.synced_startup ? ' (+ Startup.txt)' : ''),
+      )
+      await Promise.all([loadSettings(), onRefreshStatus(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleApplyPreset = async (presetId: string, label: string) => {
+    setSaving(true)
+    try {
+      const res = await api.applyPreset(presetId)
+      onNotify(
+        'ok',
+        `${isPt ? 'Preset aplicado' : 'Preset applied'}: ${label}${res.synced_startup ? ' (+ Startup.txt)' : ''}`,
+      )
+      await Promise.all([loadSettings(), onRefreshStatus(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleToggleMod = async (modName: string, enable: boolean) => {
+    setSaving(true)
+    try {
+      await api.toggleMod(modName, enable)
+      onNotify(
+        'ok',
+        isPt
+          ? `${modName} ${enable ? 'ativado' : 'desativado'} no ModList.txt (reinicie o servidor para aplicar).`
+          : `${modName} ${enable ? 'enabled' : 'disabled'} in ModList.txt (restart server to apply).`,
+      )
+      await Promise.all([loadSettings(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const subTabs: { id: AdminSection; label: string; icon: typeof Terminal }[] = [
+    { id: 'actions', label: isPt ? 'AÇÕES & CONSOLE' : 'ACTIONS & CONSOLE', icon: Terminal },
+    { id: 'branding', label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
+    { id: 'gameplay', label: isPt ? 'GAMEPLAY & PRESETS' : 'GAMEPLAY & PRESETS', icon: Gamepad2 },
+    { id: 'mods', label: isPt ? 'MODS & SPECS' : 'MODS & SPECS', icon: Package },
+  ]
+
+  const availableMods = Array.from(
+    new Set([
+      ...(cfg?.mods.available ?? []),
+      ...(cfg?.mods.running ?? []),
+      ...(cfg?.mods.configured ?? []),
+    ]),
+  ).sort((a, b) => a.localeCompare(b))
+
+  const runningSet = new Set((cfg?.mods.running ?? []).map((m) => m.toLowerCase()))
+  const configuredSet = new Set((cfg?.mods.configured ?? []).map((m) => m.toLowerCase()))
+
+  return (
+    <div className="space-y-4">
+      {/* Categorized Admin Sub-Navigation */}
+      <div className="hud-card flex flex-wrap items-center justify-between gap-2 rounded-lg p-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {subTabs.map((tab) => {
+            const Icon = tab.icon
+            const active = section === tab.id
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setSection(tab.id)}
+                className={`hud-title inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold tracking-wider transition ${
+                  active
+                    ? 'border border-[#f26b1d]/60 bg-[#f26b1d]/20 text-white'
+                    : 'border border-transparent text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
+                }`}
+              >
+                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#f26b1d]' : 'text-slate-500'}`} />
+                {tab.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {cfg && (
+            <span
+              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px] ${
+                cfg.startup_sync_enabled
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                  : 'border-slate-700 bg-slate-800/60 text-slate-400'
+              }`}
+              title={
+                isPt
+                  ? 'Configure STARTUP_TXT_PATH no .env para persistir vars.*/vu.* no Startup.txt'
+                  : 'Set STARTUP_TXT_PATH in .env to persist vars.*/vu.* to Startup.txt'
+              }
+            >
+              <CheckCircle2 className="h-3 w-3" />
+              {cfg.startup_sync_enabled
+                ? 'Startup.txt SYNC ON'
+                : isPt
+                  ? 'RCON ao vivo (sem Startup.txt)'
+                  : 'Live RCON only'}
+            </span>
+          )}
+          {section !== 'actions' && (
+            <button
+              onClick={() => void loadSettings()}
+              disabled={loading}
+              className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
+            >
+              <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+              {isPt ? 'Atualizar' : 'Refresh'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* SECTION 1: Actions & Console */}
+      {section === 'actions' && (
+        <AdminBar
+          busy={busy}
+          locale={locale}
+          t={t}
+          fullMode
+          auditEntries={auditEntries}
+          onSendMessage={onSendMessage}
+          onRestartRound={onRestartRound}
+          onNextRound={onNextRound}
+          onRawRcon={onRawRcon}
+        />
+      )}
+
+      {/* SECTION 2: Branding & Text */}
+      {section === 'branding' && (
+        <form onSubmit={handleSaveBranding} className="grid gap-4 lg:grid-cols-2">
+          <section className="hud-card space-y-3 rounded-lg p-4">
+            <h3 className="hud-title text-sm font-bold text-white">
+              {isPt ? 'IDENTIDADE DO SERVIDOR & CABEÇALHO' : 'SERVER IDENTITY & HEADER'}
+            </h3>
+
+            <div>
+              <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                {isPt ? 'Título / Nome do Servidor' : 'Server Title / Name'}
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+              />
+              <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={syncServerName}
+                  onChange={(e) => setSyncServerName(e.target.checked)}
+                  className="accent-[#f26b1d]"
+                />
+                {isPt
+                  ? 'Atualizar também o nome no jogo ao vivo (vars.serverName via RCON)'
+                  : 'Also update in-game server name live (vars.serverName via RCON)'}
+              </label>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {isPt
+                  ? 'Obs.: No Pelican Panel, o nome volta para o SERVER_NAME do Startup se o container reiniciar.'
+                  : 'Note: Under Pelican Panel, restarting the container re-applies Pelican’s SERVER_NAME variable.'}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                {isPt ? 'Subtítulo' : 'Subtitle'}
+              </label>
+              <input
+                type="text"
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                {isPt ? 'Endereço de Conexão (exibido no painel)' : 'Join Address (displayed)'}
+              </label>
+              <input
+                type="text"
+                value={joinAddress}
+                onChange={(e) => setJoinAddress(e.target.value)}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 font-mono text-xs text-white outline-none focus:border-cyan-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                {isPt ? 'Texto do Rodapé (opcional)' : 'Custom Footer Text (optional)'}
+              </label>
+              <input
+                type="text"
+                value={footerText}
+                onChange={(e) => setFooterText(e.target.value)}
+                placeholder={isPt ? 'Deixe vazio para usar o padrão' : 'Leave empty for default'}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+              />
+            </div>
+          </section>
+
+          <section className="hud-card flex flex-col justify-between space-y-3 rounded-lg p-4">
+            <div className="space-y-3">
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt ? 'REGRAS & MENSAGEM DO RANKING' : 'RULES & RANKING INFO TEXT'}
+              </h3>
+
+              <div>
+                <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                  {isPt ? 'Regras da Comunidade (uma regra por linha)' : 'Community Rules (one per line)'}
+                </label>
+                <textarea
+                  rows={5}
+                  value={rulesText}
+                  onChange={(e) => setRulesText(e.target.value)}
+                  placeholder={t.rulesDefaultList.join('\n')}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                  {isPt
+                    ? 'Texto do Card "Ranking Mensal & Anti-Bots" (opcional)'
+                    : 'Custom "Monthly Ranking & Anti-Bot" Card Text (optional)'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={rankingNote}
+                  onChange={(e) => setRankingNote(e.target.value)}
+                  placeholder={
+                    isPt
+                      ? 'Deixe vazio para usar o texto padrão bilíngue.'
+                      : 'Leave empty to use built-in bilingual default.'
+                  }
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="hud-title inline-flex items-center gap-1.5 rounded bg-[#f26b1d] px-4 py-2 text-xs font-bold text-white hover:bg-orange-500 disabled:opacity-40"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {saving
+                  ? isPt
+                    ? 'Salvando...'
+                    : 'Saving...'
+                  : isPt
+                    ? 'Salvar Alterações'
+                    : 'Save Changes'}
+              </button>
+            </div>
+          </section>
+        </form>
+      )}
+
+      {/* SECTION 3: Gameplay & Presets */}
+      {section === 'gameplay' && (
+        <div className="space-y-4">
+          {cfg?.live_error && (
+            <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-2.5 text-xs text-red-200">
+              RCON: {cfg.live_error}
+            </div>
+          )}
+
+          {/* Presets Grid */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="hud-card rounded-lg p-4">
+              <div className="flex items-center gap-2 text-[#f26b1d]">
+                <Sparkles className="h-4 w-4" />
+                <h3 className="hud-title text-sm font-bold text-white">
+                  {isPt ? 'PRESETS DE REGRAS (1 CLIQUE)' : 'GAMEPLAY PRESETS (1-CLICK)'}
+                </h3>
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {GAMEPLAY_PRESET_CARDS.map((p) => (
+                  <button
+                    key={p.id}
+                    disabled={saving}
+                    onClick={() => void handleApplyPreset(p.id, isPt ? p.ptTitle : p.enTitle)}
+                    className="rounded-md border border-[#1f3549] bg-[#0a131c]/90 p-3 text-left transition hover:border-[#f26b1d]/60 hover:bg-[#102030] disabled:opacity-40"
+                  >
+                    <div className="hud-title text-xs font-bold text-cyan-300">
+                      {isPt ? p.ptTitle : p.enTitle}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-slate-400">
+                      {isPt ? p.ptDesc : p.enDesc}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="hud-card rounded-lg p-4">
+              <div className="flex items-center gap-2 text-cyan-300">
+                <Gamepad2 className="h-4 w-4" />
+                <h3 className="hud-title text-sm font-bold text-white">
+                  {isPt ? 'MODOS ESPECIAIS (GUN MASTER & CLÁSSICOS)' : 'SPECIAL MODES (GUN MASTER & CLASSICS)'}
+                </h3>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                {isPt
+                  ? 'Adiciona à rotação se necessário e inicia o modo imediatamente via RCON.'
+                  : 'Adds to rotation if needed and launches the mode immediately via RCON.'}
+              </p>
+              <div className="mt-3 space-y-1.5">
+                {MODE_PRESET_CARDS.map((m) => (
+                  <button
+                    key={m.id}
+                    disabled={saving}
+                    onClick={() => void handleApplyPreset(m.id, m.label)}
+                    className="flex w-full items-center justify-between rounded border border-[#1f3549] bg-[#0a131c]/90 px-3 py-2 text-left text-xs text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-40"
+                  >
+                    <span className="font-semibold">{m.label}</span>
+                    <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                      {m.tag}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          {/* Toggle Switches */}
+          <section className="hud-card rounded-lg p-4">
+            <h3 className="hud-title text-sm font-bold text-white">
+              {isPt ? 'CHAVES DE GAMEPLAY & VENICE UNLEASHED (AO VIVO)' : 'LIVE GAMEPLAY & VU TOGGLES'}
+            </h3>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {BOOL_VARS.map((item) => {
+                const rawVal = cfg?.vars[item.key]
+                const isOn = rawVal?.toLowerCase() === 'true'
+                return (
+                  <button
+                    key={item.key}
+                    disabled={saving || !cfg}
+                    onClick={() => void handleToggleVar(item.key, !isOn)}
+                    className={`flex items-center justify-between rounded-md border px-3 py-2 text-left transition disabled:opacity-40 ${
+                      isOn
+                        ? 'border-emerald-500/45 bg-emerald-500/10 text-white'
+                        : 'border-[#1d3245] bg-[#0a131c]/80 text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="truncate text-xs font-semibold">
+                        {isPt ? item.pt : item.en}
+                      </div>
+                      <div className="truncate font-mono text-[10px] text-slate-500">
+                        {item.key}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        isOn
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {rawVal ? (isOn ? 'ON' : 'OFF') : '—'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* Numeric / Password / Welcome message */}
+          <form onSubmit={handleSaveNumericVars} className="hud-card rounded-lg p-4">
+            <h3 className="hud-title text-sm font-bold text-white">
+              {isPt ? 'PARÂMETROS DA PARTIDA & SENHA' : 'MATCH PARAMETERS & PASSWORD'}
+            </h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Vida do Soldado (%)' : 'Soldier Health (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={soldierHealth}
+                  onChange={(e) => setSoldierHealth(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Tickets (%)' : 'Ticket Scale (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={1000}
+                  value={ticketPct}
+                  onChange={(e) => setTicketPct(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Senha da Sala (- para remover)' : 'Game Password (- to clear)'}
+                </label>
+                <input
+                  type="text"
+                  value={gamePassword}
+                  onChange={(e) => setGamePassword(e.target.value)}
+                  placeholder={isPt ? 'Deixe vazio para não alterar' : 'Leave empty to keep'}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Mensagem de Boas-Vindas' : 'In-Game Welcome Message'}
+                </label>
+                <input
+                  type="text"
+                  value={serverMessage}
+                  onChange={(e) => setServerMessage(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+            </div>
+            <div className="mt-3 flex justify-end">
+              <button
+                type="submit"
+                disabled={saving}
+                className="hud-title inline-flex items-center gap-1.5 rounded bg-cyan-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 disabled:opacity-40"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {isPt ? 'Aplicar Parâmetros' : 'Apply Parameters'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SECTION 4: Mods & Live Specs */}
+      {section === 'mods' && (
+        <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+          <section className="hud-card space-y-3 rounded-lg p-4">
+            <div className="flex items-center gap-2 text-cyan-300">
+              <Cpu className="h-4 w-4" />
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt ? 'TELEMETRIA VU AO VIVO' : 'LIVE VU TELEMETRY'}
+              </h3>
+            </div>
+            <dl className="space-y-2 text-xs">
+              <div className="flex justify-between border-b border-[#182b3c] pb-1.5">
+                <dt className="text-slate-400">Tickrate (vu.FrequencyMode)</dt>
+                <dd className="font-mono font-semibold text-cyan-300">
+                  {cfg?.vu.tickrate_live || '—'}{' '}
+                  {cfg?.vu.frequency_mode ? `(${cfg.vu.frequency_mode})` : ''}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[#182b3c] pb-1.5">
+                <dt className="text-slate-400">Server FPS (vu.Fps)</dt>
+                <dd className="font-mono font-semibold text-emerald-300">
+                  {cfg?.vu.fps != null ? `${cfg.vu.fps} FPS` : '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-400">
+                  {isPt ? 'Mods rodando agora' : 'Currently running mods'}
+                </dt>
+                <dd className="font-mono text-white">{cfg?.mods.running.length ?? 0}</dd>
+              </div>
+            </dl>
+            <p className="rounded border border-[#1f3549] bg-[#0a131c] p-2.5 text-[11px] leading-relaxed text-slate-400">
+              {isPt
+                ? 'O tickrate (30Hz/60Hz/120Hz) é definido na inicialização do servidor VU (-high60 / SERVER_FREQUENCY no Pelican) e não pode ser alterado ao vivo via RCON.'
+                : 'Tickrate (30Hz/60Hz/120Hz) is set at VU server startup (-high60 / SERVER_FREQUENCY in Pelican) and cannot be changed live over RCON.'}
+            </p>
+          </section>
+
+          <section className="hud-card rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt ? 'GERENCIADOR DE MODS (MODLIST.TXT)' : 'MOD MANAGER (MODLIST.TXT)'}
+              </h3>
+              <span className="font-mono text-[11px] text-slate-400">
+                {availableMods.length} mods
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              {isPt
+                ? 'Ativar ou desativar altera o ModList.txt via RCON (modList.Add / modList.Remove). Reinicie o servidor BF3 para carregar ou descarregar mods.'
+                : 'Enabling or disabling updates ModList.txt via RCON (modList.Add / modList.Remove). Restart the BF3 server to load or unload mods.'}
+            </p>
+
+            <div className="mt-3 space-y-2">
+              {availableMods.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  {isPt
+                    ? 'Nenhum mod encontrado via modList.Available.'
+                    : 'No mods reported by modList.Available.'}
+                </p>
+              ) : (
+                availableMods.map((mod) => {
+                  const isRunning = runningSet.has(mod.toLowerCase())
+                  const isConfigured = configuredSet.has(mod.toLowerCase())
+                  return (
+                    <div
+                      key={mod}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#1d3245] bg-[#0a131c]/80 px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-white">{mod}</span>
+                        {isRunning && (
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                            {isPt ? 'RODANDO' : 'RUNNING'}
+                          </span>
+                        )}
+                        {isConfigured && !isRunning && (
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                            {isPt ? 'PRÓX. BOOT' : 'NEXT BOOT'}
+                          </span>
+                        )}
+                        {!isConfigured && isRunning && (
+                          <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-red-300">
+                            {isPt ? 'DESATIVADO NO PRÓX. BOOT' : 'REMOVED ON RESTART'}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        disabled={saving}
+                        onClick={() => void handleToggleMod(mod, !isConfigured)}
+                        className={`rounded border px-3 py-1 text-xs font-semibold transition disabled:opacity-40 ${
+                          isConfigured
+                            ? 'border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/25'
+                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/25'
+                        }`}
+                      >
+                        {isConfigured
+                          ? isPt
+                            ? 'Desativar'
+                            : 'Disable'
+                          : isPt
+                            ? 'Ativar'
+                            : 'Enable'}
+                      </button>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}

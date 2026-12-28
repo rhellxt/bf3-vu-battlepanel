@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import { AdminBar } from './components/AdminBar'
+import { AdminSettingsPanel } from './components/AdminSettingsPanel'
 import { Header } from './components/Header'
 import { LoginModal } from './components/LoginModal'
 import { MapRotationCard } from './components/MapRotationCard'
@@ -320,12 +321,14 @@ export default function App() {
         {activeTab === 'rules' && <RulesView status={status} t={t} />}
 
         {activeTab === 'admin' && auth.authenticated && (
-          <AdminBar
+          <AdminSettingsPanel
             busy={busy}
             locale={locale}
             t={t}
-            fullMode
             auditEntries={audit}
+            onNotify={notify}
+            onRefreshStatus={refreshStatus}
+            onRefreshAudit={refreshAudit}
             onSendMessage={(payload) =>
               runAdmin(() => api.sendMessage(payload), t.toastMessageSent)
             }

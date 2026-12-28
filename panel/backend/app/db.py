@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import os
 import sqlite3
 import threading
@@ -54,6 +55,11 @@ class RankingStore:
                     username TEXT NOT NULL,
                     action TEXT NOT NULL,
                     detail TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS panel_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 );
                 """
             )
@@ -147,3 +153,29 @@ class RankingStore:
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def get_panel_settings(self) -> dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT key, value FROM panel_settings").fetchall()
+        result: dict[str, Any] = {}
+        for row in rows:
+            try:
+                result[row["key"]] = json.loads(row["value"])
+            except json.JSONDecodeError:
+                result[row["key"]] = row["value"]
+        return result
+
+    def set_panel_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            for key, value in updates.items():
+                if value is None:
+                    conn.execute("DELETE FROM panel_settings WHERE key = ?", (key,))
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO panel_settings (key, value) VALUES (?, ?)
+                        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                        """,
+                        (key, json.dumps(value)),
+                    )
+        return self.get_panel_settings()

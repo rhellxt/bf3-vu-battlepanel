@@ -64,6 +64,7 @@ class Settings:
 
     # Storage & polling
     db_path: str
+    startup_txt_path: str
     poll_interval_seconds: int
     rank_flush_interval_seconds: int
     static_dir: str
@@ -115,6 +116,7 @@ def load_settings() -> Settings:
         session_ttl_seconds=_env_int("SESSION_TTL_SECONDS", 43200),
         cookie_secure=_env_bool("COOKIE_SECURE", False),
         db_path=os.getenv("DB_PATH", "/data/bf3panel.db"),
+        startup_txt_path=os.getenv("STARTUP_TXT_PATH", "").strip(),
         poll_interval_seconds=max(3, _env_int("POLL_INTERVAL_SECONDS", 5)),
         rank_flush_interval_seconds=max(30, _env_int("RANK_FLUSH_INTERVAL_SECONDS", 300)),
         static_dir=os.getenv("STATIC_DIR", "/app/static"),

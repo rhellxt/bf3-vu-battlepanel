@@ -33,6 +33,7 @@ def _make_settings(db_path: Path) -> Settings:
         session_ttl_seconds=3600,
         cookie_secure=False,
         db_path=str(db_path),
+        startup_txt_path="",
         poll_interval_seconds=5,
         rank_flush_interval_seconds=300,
         static_dir="",

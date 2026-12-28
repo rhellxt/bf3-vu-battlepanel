@@ -24,9 +24,75 @@ from .collector import ServerCollector
 from .config import Settings, load_settings
 from .db import RankingStore, current_month_key
 from .rcon import FrostbiteRconClient, RconError
+from .startup_sync import sync_startup_vars
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("bf3panel.api")
+
+ALLOWED_SERVER_VARS: set[str] = {
+    "vars.serverName",
+    "vars.friendlyFire",
+    "vars.autoBalance",
+    "vars.killCam",
+    "vars.miniMap",
+    "vars.3dSpotting",
+    "vars.hud",
+    "vars.regenerateHealth",
+    "vars.vehicleSpawnAllowed",
+    "vars.soldierHealth",
+    "vars.gameModeCounter",
+    "vars.maxPlayers",
+    "vars.serverMessage",
+    "vars.gamePassword",
+    "vu.ColorCorrectionEnabled",
+    "vu.SunFlareEnabled",
+    "vu.DestructionEnabled",
+    "vu.DesertingAllowed",
+}
+
+GAMEPLAY_PRESETS: dict[str, dict[str, str]] = {
+    "normal": {
+        "vars.hud": "true",
+        "vars.miniMap": "true",
+        "vars.3dSpotting": "true",
+        "vars.killCam": "true",
+        "vars.regenerateHealth": "true",
+        "vars.friendlyFire": "false",
+        "vars.vehicleSpawnAllowed": "true",
+        "vars.soldierHealth": "100",
+    },
+    "hardcore": {
+        "vars.hud": "false",
+        "vars.miniMap": "false",
+        "vars.3dSpotting": "false",
+        "vars.killCam": "false",
+        "vars.regenerateHealth": "false",
+        "vars.friendlyFire": "true",
+        "vars.vehicleSpawnAllowed": "true",
+        "vars.soldierHealth": "60",
+    },
+    "infantry": {
+        "vars.vehicleSpawnAllowed": "false",
+        "vars.friendlyFire": "false",
+        "vars.hud": "true",
+        "vars.miniMap": "true",
+        "vars.regenerateHealth": "true",
+        "vars.soldierHealth": "100",
+    },
+    "clean_vu": {
+        "vu.ColorCorrectionEnabled": "false",
+        "vu.SunFlareEnabled": "false",
+        "vu.DestructionEnabled": "true",
+    },
+}
+
+MODE_PRESETS: dict[str, tuple[str, str, int]] = {
+    "gunmaster_ziba": ("XP2_Skybar", "GunMaster0", 1),
+    "gunmaster_scrapmetal": ("XP2_Factory", "GunMaster0", 1),
+    "tdm_metro": ("MP_Subway", "TeamDeathMatch0", 1),
+    "cq_caspian": ("MP_007", "ConquestLarge0", 1),
+    "ctf_riverside": ("XP5_001", "CaptureTheFlag0", 1),
+}
 
 
 class LoginRequest(BaseModel):
@@ -55,6 +121,25 @@ class PlayerActionRequest(BaseModel):
 
 class RawRconRequest(BaseModel):
     command: str = Field(min_length=1, max_length=256)
+
+
+class PanelSettingsRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
+    subtitle: str | None = Field(default=None, max_length=200)
+    join_address: str | None = Field(default=None, max_length=120)
+    footer_text: str | None = Field(default=None, max_length=240)
+    rules: list[str] | None = Field(default=None, max_length=20)
+    ranking_note: str | None = Field(default=None, max_length=600)
+    sync_server_name: bool = False
+
+
+class ServerVarsRequest(BaseModel):
+    vars: dict[str, str] = Field(default_factory=dict)
+
+
+class ModToggleRequest(BaseModel):
+    mod_name: str = Field(min_length=1, max_length=100)
+    enabled: bool
 
 
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
@@ -265,6 +350,188 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     def admin_audit(admin: str = Depends(require_admin)) -> dict[str, Any]:
         _ = admin
         return {"entries": store.get_recent_audit(limit=30)}
+
+    @app.get("/api/admin/settings")
+    def admin_get_settings(admin: str = Depends(require_admin)) -> dict[str, Any]:
+        _ = admin
+        panel_overrides = store.get_panel_settings()
+        live_error: str | None = None
+        live_data: dict[str, Any] = {
+            "vars": {},
+            "vu": {"frequency_mode": "", "tickrate_live": "", "fps": None},
+            "mods": {"available": [], "running": [], "configured": []},
+        }
+        try:
+            live_data = rcon.fetch_admin_config()
+        except RconError as exc:
+            live_error = str(exc)
+
+        snap = collector.get_snapshot()
+        return {
+            "panel": {
+                "title": panel_overrides.get("title") or cfg.server_title,
+                "subtitle": panel_overrides.get("subtitle") or cfg.server_subtitle,
+                "join_address": panel_overrides.get("join_address") or cfg.server_join_address,
+                "footer_text": panel_overrides.get("footer_text") or cfg.footer_text,
+                "rules": panel_overrides.get("rules")
+                if isinstance(panel_overrides.get("rules"), list)
+                else list(cfg.server_rules),
+                "ranking_note": panel_overrides.get("ranking_note") or "",
+            },
+            "startup_sync_enabled": bool(cfg.startup_txt_path and os.path.isfile(cfg.startup_txt_path)),
+            "live_error": live_error,
+            "vars": live_data["vars"],
+            "vu": live_data["vu"],
+            "mods": live_data["mods"],
+            "server_name": (snap.get("server") or {}).get("server_name") or live_data["vars"].get("vars.serverName", ""),
+        }
+
+    @app.put("/api/admin/panel-settings")
+    def admin_update_panel_settings(
+        body: PanelSettingsRequest,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        updates: dict[str, Any] = {}
+        if body.title is not None:
+            updates["title"] = body.title.strip() or None
+        if body.subtitle is not None:
+            updates["subtitle"] = body.subtitle.strip() or None
+        if body.join_address is not None:
+            updates["join_address"] = body.join_address.strip() or None
+        if body.footer_text is not None:
+            updates["footer_text"] = body.footer_text.strip() or None
+        if body.rules is not None:
+            cleaned_rules = [r.strip() for r in body.rules if r.strip()]
+            updates["rules"] = cleaned_rules if cleaned_rules else None
+        if body.ranking_note is not None:
+            updates["ranking_note"] = body.ranking_note.strip() or None
+
+        saved = store.set_panel_settings(updates)
+        synced_rcon = False
+        synced_startup = False
+        if body.sync_server_name and body.title and body.title.strip():
+            new_name = body.title.strip()
+            run_rcon_or_502("vars.serverName", new_name)
+            synced_rcon = True
+            synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vars.serverName": new_name})
+
+        store.log_admin_action(
+            admin,
+            "panel.settings",
+            f"keys={sorted(updates.keys())} sync_server_name={synced_rcon} startup_sync={synced_startup}",
+        )
+        collector.poll_once()
+        return {
+            "ok": True,
+            "saved": saved,
+            "synced_rcon": synced_rcon,
+            "synced_startup": synced_startup,
+        }
+
+    @app.put("/api/admin/server-vars")
+    def admin_update_server_vars(
+        body: ServerVarsRequest,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        if not body.vars:
+            raise HTTPException(status_code=400, detail="No variables provided")
+
+        commands: list[list[str]] = []
+        clean_updates: dict[str, str] = {}
+        for key, value in body.vars.items():
+            if key not in ALLOWED_SERVER_VARS:
+                raise HTTPException(status_code=400, detail=f"Variable not allowed: {key}")
+            val_str = str(value).strip()
+            commands.append([key, val_str])
+            clean_updates[key] = val_str
+
+        try:
+            responses = rcon.execute_batch(commands)
+        except RconError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+        failed = [
+            f"{cmd[0]}: {' '.join(resp)}"
+            for cmd, resp in zip(commands, responses)
+            if not resp or resp[0] != "OK"
+        ]
+        if failed:
+            raise HTTPException(status_code=400, detail=f"RCON rejected: {'; '.join(failed)}")
+
+        synced_startup = sync_startup_vars(cfg.startup_txt_path, clean_updates)
+        audit_keys = [
+            f"{k}=***" if k == "vars.gamePassword" else f"{k}={v}"
+            for k, v in clean_updates.items()
+        ]
+        store.log_admin_action(
+            admin,
+            "server.vars",
+            f"{', '.join(audit_keys)} (startup_sync={synced_startup})",
+        )
+        collector.poll_once()
+        return {"ok": True, "synced_startup": synced_startup}
+
+    @app.post("/api/admin/presets/{preset_id}")
+    def admin_apply_preset(
+        preset_id: str,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        if preset_id in GAMEPLAY_PRESETS:
+            preset_vars = GAMEPLAY_PRESETS[preset_id]
+            commands = [[k, v] for k, v in preset_vars.items()]
+            try:
+                responses = rcon.execute_batch(commands)
+            except RconError as exc:
+                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+            failed = [
+                f"{cmd[0]}: {' '.join(resp)}"
+                for cmd, resp in zip(commands, responses)
+                if not resp or resp[0] != "OK"
+            ]
+            if failed:
+                raise HTTPException(status_code=400, detail=f"RCON rejected: {'; '.join(failed)}")
+            synced_startup = sync_startup_vars(cfg.startup_txt_path, preset_vars)
+            store.log_admin_action(
+                admin,
+                "preset.gameplay",
+                f"{preset_id} (startup_sync={synced_startup})",
+            )
+            collector.poll_once()
+            return {"ok": True, "kind": "gameplay", "preset": preset_id, "synced_startup": synced_startup}
+
+        if preset_id in MODE_PRESETS:
+            map_id, gamemode, rounds = MODE_PRESETS[preset_id]
+            snap = collector.get_snapshot()
+            map_list = snap.get("map_list") or []
+            target_idx: int | None = None
+            for entry in map_list:
+                if entry.get("map_id") == map_id and entry.get("gamemode") == gamemode:
+                    target_idx = int(entry["index"])
+                    break
+            if target_idx is None:
+                run_rcon_or_502("mapList.add", map_id, gamemode, str(rounds))
+                target_idx = len(map_list)
+            run_rcon_or_502("mapList.setNextMapIndex", str(target_idx))
+            run_rcon_or_502("mapList.runNextRound")
+            store.log_admin_action(admin, "preset.mode", f"{preset_id} -> {map_id}/{gamemode}")
+            collector.poll_once()
+            return {"ok": True, "kind": "mode", "preset": preset_id, "map_id": map_id, "gamemode": gamemode}
+
+        raise HTTPException(status_code=404, detail=f"Unknown preset: {preset_id}")
+
+    @app.post("/api/admin/mods/toggle")
+    def admin_toggle_mod(
+        body: ModToggleRequest,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        cmd = "modList.Add" if body.enabled else "modList.Remove"
+        run_rcon_or_502(cmd, body.mod_name)
+        store.log_admin_action(
+            admin,
+            "mods.toggle",
+            f"{body.mod_name} -> {'enabled' if body.enabled else 'disabled'}",
+        )
+        return {"ok": True, "mod_name": body.mod_name, "enabled": body.enabled, "restart_required": True}
 
     # --- Serve compiled React SPA if present ---
     static_dir = cfg.static_dir

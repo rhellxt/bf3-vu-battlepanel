@@ -1,4 +1,10 @@
-import type { AuditEntry, AuthState, RankingsResponse, ServerStatus } from './types'
+import type {
+  AdminSettingsResponse,
+  AuditEntry,
+  AuthState,
+  RankingsResponse,
+  ServerStatus,
+} from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -85,4 +91,39 @@ export const api = {
       body: JSON.stringify({ command }),
     }),
   getAudit: () => request<{ entries: AuditEntry[] }>('/api/admin/audit'),
+  getAdminSettings: () => request<AdminSettingsResponse>('/api/admin/settings'),
+  updatePanelSettings: (payload: {
+    title?: string
+    subtitle?: string
+    join_address?: string
+    footer_text?: string
+    rules?: string[]
+    ranking_note?: string
+    sync_server_name?: boolean
+  }) =>
+    request<{ ok: boolean; synced_rcon: boolean; synced_startup: boolean }>(
+      '/api/admin/panel-settings',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
+  updateServerVars: (vars: Record<string, string>) =>
+    request<{ ok: boolean; synced_startup: boolean }>('/api/admin/server-vars', {
+      method: 'PUT',
+      body: JSON.stringify({ vars }),
+    }),
+  applyPreset: (presetId: string) =>
+    request<{ ok: boolean; kind: string; preset: string; synced_startup?: boolean }>(
+      `/api/admin/presets/${encodeURIComponent(presetId)}`,
+      { method: 'POST' },
+    ),
+  toggleMod: (mod_name: string, enabled: boolean) =>
+    request<{ ok: boolean; mod_name: string; enabled: boolean; restart_required: boolean }>(
+      '/api/admin/mods/toggle',
+      {
+        method: 'POST',
+        body: JSON.stringify({ mod_name, enabled }),
+      },
+    ),
 }

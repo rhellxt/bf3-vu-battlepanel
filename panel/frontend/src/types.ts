@@ -6,9 +6,12 @@ export interface ServerMeta {
   vu_version: string
   mods: string[]
   rules: string[]
+  ranking_note?: string
   footer_text: string
   default_locale: 'en' | 'pt-BR'
   bot_difficulty: string
+  fps?: number | null
+  frequency_mode?: string
 }
 
 export interface ServerInfo {
@@ -111,3 +114,28 @@ export interface AuditEntry {
 }
 
 export type ActiveTab = 'dashboard' | 'scoreboard' | 'maps' | 'ranking' | 'rules' | 'admin'
+
+export interface AdminSettingsResponse {
+  panel: {
+    title: string
+    subtitle: string
+    join_address: string
+    footer_text: string
+    rules: string[]
+    ranking_note: string
+  }
+  startup_sync_enabled: boolean
+  live_error: string | null
+  vars: Record<string, string>
+  vu: {
+    frequency_mode: string
+    tickrate_live: string
+    fps: number | null
+  }
+  mods: {
+    available: string[]
+    running: string[]
+    configured: string[]
+  }
+  server_name: string
+}

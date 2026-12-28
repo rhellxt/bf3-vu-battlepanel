@@ -54,18 +54,27 @@ class ServerCollector:
         self._prev_team_scores: tuple[int, int] = (0, 0)
         self._last_rank_flush: float = time.monotonic()
 
-    def _meta(self) -> dict[str, Any]:
+    def _meta(self, vu: dict[str, Any] | None = None) -> dict[str, Any]:
+        overrides = self._store.get_panel_settings()
+        live_mods = (vu or {}).get("running_mods") or []
+        live_tick = (vu or {}).get("tickrate_live") or ""
+        rules = overrides.get("rules")
+        if not isinstance(rules, list):
+            rules = list(self._settings.server_rules)
         return {
-            "title": self._settings.server_title,
-            "subtitle": self._settings.server_subtitle,
-            "join_address": self._settings.server_join_address,
-            "tickrate": self._settings.server_tickrate,
+            "title": str(overrides.get("title") or self._settings.server_title),
+            "subtitle": str(overrides.get("subtitle") or self._settings.server_subtitle),
+            "join_address": str(overrides.get("join_address") or self._settings.server_join_address),
+            "tickrate": live_tick or self._settings.server_tickrate,
             "vu_version": self._settings.server_vu_version,
-            "mods": list(self._settings.server_mods),
-            "rules": list(self._settings.server_rules),
-            "footer_text": self._settings.footer_text,
+            "mods": list(live_mods) if live_mods else list(self._settings.server_mods),
+            "rules": [str(r) for r in rules if str(r).strip()],
+            "ranking_note": str(overrides.get("ranking_note") or ""),
+            "footer_text": str(overrides.get("footer_text") or self._settings.footer_text),
             "default_locale": self._settings.default_locale,
             "bot_difficulty": self._settings.bot_difficulty,
+            "fps": (vu or {}).get("fps"),
+            "frequency_mode": (vu or {}).get("frequency_mode") or "",
         }
 
     def _offline_snapshot(self, error: str) -> dict[str, Any]:
@@ -148,13 +157,14 @@ class ServerCollector:
         human_pings = [p["ping"] for p in humans if 0 < p["ping"] < 999]
         display_ping = round(sum(human_pings) / len(human_pings)) if human_pings else None
 
+        vu_info = raw.get("vu") or {}
         snap = {
             "online": True,
             "error": None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "rcon_latency_ms": rcon_ms,
             "display_ping_ms": display_ping,
-            "meta": self._meta(),
+            "meta": self._meta(vu_info),
             "server": server,
             "current_map_index": raw.get("current_map_index", -1),
             "next_map_index": raw.get("next_map_index", -1),

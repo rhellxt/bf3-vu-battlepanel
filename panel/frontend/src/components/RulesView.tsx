@@ -39,7 +39,10 @@ export function RulesView({ status, t }: RulesViewProps) {
           </div>
           <div className="flex justify-between border-b border-[#182b3c] pb-1.5">
             <dt className="text-slate-400">{t.specTickrate}</dt>
-            <dd className="font-mono text-cyan-300">{meta?.tickrate ?? '60Hz'}</dd>
+            <dd className="font-mono text-cyan-300">
+              {meta?.tickrate ?? '60Hz'}
+              {meta?.fps != null ? ` · ${meta.fps} FPS` : ''}
+            </dd>
           </div>
           <div className="flex justify-between border-b border-[#182b3c] pb-1.5">
             <dt className="text-slate-400">{t.specAddress}</dt>
@@ -58,11 +61,17 @@ export function RulesView({ status, t }: RulesViewProps) {
           <h2 className="hud-title text-sm font-bold">{t.rulesRankingTitle}</h2>
         </div>
         <p className="mt-3 text-xs leading-relaxed text-slate-300">
-          {t.rulesRankingBodyBefore}
-          <strong>fun-bots</strong>
-          {t.rulesRankingBodyMid}
-          <strong>{t.colPlayer.toLowerCase()}s</strong>
-          {t.rulesRankingBodyAfter}
+          {meta?.ranking_note ? (
+            meta.ranking_note
+          ) : (
+            <>
+              {t.rulesRankingBodyBefore}
+              <strong>fun-bots</strong>
+              {t.rulesRankingBodyMid}
+              <strong>{t.colPlayer.toLowerCase()}s</strong>
+              {t.rulesRankingBodyAfter}
+            </>
+          )}
         </p>
       </section>
     </div>

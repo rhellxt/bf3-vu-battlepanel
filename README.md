@@ -24,6 +24,10 @@ external database dependencies.
   - Instant map switching, next-map queue, round restart, and skip round.
   - In-game `admin.say` (chat) and `admin.yell` (screen) messaging to all, team, or player.
   - Player moderation (move team, kill, kick) and raw Frostbite RCON console.
+  - Categorized Admin Settings: live Branding & Rules editor (persisted in SQLite, with optional
+    `vars.serverName` sync), 1-click Gameplay Presets (Normal, Hardcore, Infantry Only, Clean VU),
+    Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, live
+    VU tickrate/FPS telemetry, `modList.*` mod manager, and optional `Startup.txt` synchronization.
   - Persistent admin action audit log.
 
 ## Quick Start (Docker Compose)
@@ -86,6 +90,7 @@ external database dependencies.
 | `ADMIN_PASSWORD` | *(required)* | Admin login password (admin login is disabled if empty) |
 | `SESSION_SECRET` | *(random)* | 64-char hex HMAC signing key for session cookies |
 | `COOKIE_SECURE` | `false` | Set `true` when serving over HTTPS |
+| `STARTUP_TXT_PATH` | *(empty)* | Optional path to mounted `Startup.txt` to persist `vars.*`/`vu.*` changes |
 
 ## Security Notes
 

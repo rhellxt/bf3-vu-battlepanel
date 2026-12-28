@@ -242,8 +242,15 @@ class FrostbiteRconClient:
     def execute(self, *words: str, authenticate: bool = True) -> list[str]:
         return self._run_session([list(words)], authenticate=authenticate)[0]
 
+    def execute_batch(
+        self, commands: list[list[str]], authenticate: bool = True
+    ) -> list[list[str]]:
+        if not commands:
+            return []
+        return self._run_session(commands, authenticate=authenticate)
+
     def fetch_snapshot(self) -> dict[str, Any]:
-        """Fetch server info, version, map list, active indices, and players in one TCP session."""
+        """Fetch server info, version, map list, active indices, players, and VU live specs."""
         responses = self._run_session(
             [
                 ["version"],
@@ -251,10 +258,22 @@ class FrostbiteRconClient:
                 ["mapList.getMapIndices"],
                 ["mapList.list"],
                 ["listPlayers", "all"],
+                ["vu.FrequencyMode"],
+                ["vu.Fps"],
+                ["modList.ListRunning"],
             ],
             authenticate=True,
         )
-        version_resp, info_resp, indices_resp, maplist_resp, players_resp = responses
+        (
+            version_resp,
+            info_resp,
+            indices_resp,
+            maplist_resp,
+            players_resp,
+            freq_resp,
+            fps_resp,
+            mods_resp,
+        ) = responses
 
         server_info = parse_server_info(info_resp)
         players = parse_players(players_resp)
@@ -263,6 +282,20 @@ class FrostbiteRconClient:
         current_idx = _to_int(indices_resp[1], -1) if len(indices_resp) > 1 and indices_resp[0] == "OK" else -1
         next_idx = _to_int(indices_resp[2], -1) if len(indices_resp) > 2 and indices_resp[0] == "OK" else -1
 
+        freq_mode = freq_resp[1] if len(freq_resp) > 1 and freq_resp[0] == "OK" else ""
+        tickrate_live = _frequency_to_tickrate(freq_mode)
+        fps_val: float | None = None
+        if len(fps_resp) > 1 and fps_resp[0] == "OK":
+            try:
+                fps_val = round(float(fps_resp[1]), 1)
+            except ValueError:
+                fps_val = None
+        running_mods = (
+            [m for m in mods_resp[1:] if m.strip()]
+            if mods_resp and mods_resp[0] == "OK"
+            else []
+        )
+
         return {
             "version": version_resp[2] if len(version_resp) > 2 and version_resp[0] == "OK" else "",
             "server": server_info,
@@ -270,4 +303,81 @@ class FrostbiteRconClient:
             "next_map_index": next_idx,
             "map_list": maps,
             "players": players,
+            "vu": {
+                "frequency_mode": freq_mode,
+                "tickrate_live": tickrate_live,
+                "fps": fps_val,
+                "running_mods": running_mods,
+            },
         }
+
+    def fetch_admin_config(self) -> dict[str, Any]:
+        """Fetch live Frostbite vars, VU vars, and mod lists in a single RCON session."""
+        var_keys = [
+            "vars.serverName",
+            "vars.friendlyFire",
+            "vars.autoBalance",
+            "vars.killCam",
+            "vars.miniMap",
+            "vars.3dSpotting",
+            "vars.hud",
+            "vars.regenerateHealth",
+            "vars.vehicleSpawnAllowed",
+            "vars.soldierHealth",
+            "vars.gameModeCounter",
+            "vars.maxPlayers",
+            "vars.serverMessage",
+            "vu.ColorCorrectionEnabled",
+            "vu.SunFlareEnabled",
+            "vu.DestructionEnabled",
+            "vu.DesertingAllowed",
+        ]
+        commands = [[k] for k in var_keys] + [
+            ["vu.FrequencyMode"],
+            ["vu.Fps"],
+            ["modList.Available"],
+            ["modList.ListRunning"],
+            ["modList.List"],
+        ]
+        responses = self._run_session(commands, authenticate=True)
+
+        live_vars: dict[str, str] = {}
+        for key, resp in zip(var_keys, responses[: len(var_keys)]):
+            if resp and resp[0] == "OK" and len(resp) > 1:
+                live_vars[key] = resp[1]
+
+        tail = responses[len(var_keys) :]
+        freq_resp, fps_resp, avail_resp, run_resp, list_resp = tail
+
+        freq_mode = freq_resp[1] if len(freq_resp) > 1 and freq_resp[0] == "OK" else ""
+        fps_val: float | None = None
+        if len(fps_resp) > 1 and fps_resp[0] == "OK":
+            try:
+                fps_val = round(float(fps_resp[1]), 1)
+            except ValueError:
+                fps_val = None
+
+        return {
+            "vars": live_vars,
+            "vu": {
+                "frequency_mode": freq_mode,
+                "tickrate_live": _frequency_to_tickrate(freq_mode),
+                "fps": fps_val,
+            },
+            "mods": {
+                "available": [m for m in avail_resp[1:] if m.strip()] if avail_resp and avail_resp[0] == "OK" else [],
+                "running": [m for m in run_resp[1:] if m.strip()] if run_resp and run_resp[0] == "OK" else [],
+                "configured": [m for m in list_resp[1:] if m.strip()] if list_resp and list_resp[0] == "OK" else [],
+            },
+        }
+
+
+def _frequency_to_tickrate(freq_mode: str) -> str:
+    low = freq_mode.strip().lower()
+    if low == "regular":
+        return "30Hz"
+    if low == "high60":
+        return "60Hz"
+    if low == "high120":
+        return "120Hz"
+    return ""
