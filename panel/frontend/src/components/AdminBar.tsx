@@ -17,6 +17,7 @@ interface AdminBarProps {
   onRestartRound: () => Promise<void>
   onNextRound: () => Promise<void>
   fullMode?: boolean
+  isSuperadmin?: boolean
   onRawRcon?: (command: string) => Promise<string[]>
   auditEntries?: AuditEntry[]
 }
@@ -29,6 +30,7 @@ export function AdminBar({
   onRestartRound,
   onNextRound,
   fullMode = false,
+  isSuperadmin = false,
   onRawRcon,
   auditEntries = [],
 }: AdminBarProps) {
@@ -144,8 +146,9 @@ export function AdminBar({
       </section>
 
       {fullMode && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {/* Raw RCON console */}
+        <div className={`grid gap-4 ${isSuperadmin ? 'lg:grid-cols-2' : ''}`}>
+          {/* Raw RCON console (superadmin only) */}
+          {isSuperadmin && (
           <section className="hud-card rounded-lg p-4">
             <div className="flex items-center gap-2">
               <Terminal className="h-4 w-4 text-cyan-400" />
@@ -175,6 +178,7 @@ export function AdminBar({
               {rawOutput.length > 0 ? rawOutput.join('\n') : t.adminRconWaiting}
             </pre>
           </section>
+          )}
 
           {/* Audit log */}
           <section className="hud-card rounded-lg p-4">

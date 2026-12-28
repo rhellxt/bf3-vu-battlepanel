@@ -1,9 +1,11 @@
 import type {
   AdminSettingsResponse,
+  AdminUserEntry,
   AuditEntry,
   AuthState,
   RankingsResponse,
   ServerStatus,
+  UserRole,
 } from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -75,6 +77,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ player_name, reason }),
     }),
+  banPlayer: (player_name: string, reason: string, duration_seconds = 0) =>
+    request<{ ok: boolean }>('/api/admin/player/ban', {
+      method: 'POST',
+      body: JSON.stringify({ player_name, reason, duration_seconds }),
+    }),
   killPlayer: (player_name: string) =>
     request<{ ok: boolean }>('/api/admin/player/kill', {
       method: 'POST',
@@ -125,5 +132,21 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ mod_name, enabled }),
       },
+    ),
+  restartServer: () =>
+    request<{ ok: boolean; method: string }>('/api/admin/server/restart', {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true }),
+    }),
+  listUsers: () => request<{ users: AdminUserEntry[] }>('/api/admin/users'),
+  upsertUser: (username: string, password: string, role: UserRole) =>
+    request<{ ok: boolean; username: string; role: UserRole }>('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, role }),
+    }),
+  deleteUser: (username: string) =>
+    request<{ ok: boolean; username: string }>(
+      `/api/admin/users/${encodeURIComponent(username)}`,
+      { method: 'DELETE' },
     ),
 }

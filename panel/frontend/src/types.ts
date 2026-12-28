@@ -100,9 +100,19 @@ export interface RankingsResponse {
   entries: RankingEntry[]
 }
 
+export type UserRole = 'admin' | 'superadmin'
+
 export interface AuthState {
   authenticated: boolean
   username: string | null
+  role: UserRole | null
+}
+
+export interface AdminUserEntry {
+  username: string
+  role: UserRole
+  source: 'env' | 'db'
+  created_at: string | null
 }
 
 export interface AuditEntry {
@@ -125,6 +135,7 @@ export interface AdminSettingsResponse {
     ranking_note: string
   }
   startup_sync_enabled: boolean
+  pelican_restart_configured: boolean
   live_error: string | null
   vars: Record<string, string>
   vu: {

@@ -61,6 +61,13 @@ class RankingStore:
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS admin_users (
+                    username TEXT PRIMARY KEY,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'admin',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -179,3 +186,48 @@ class RankingStore:
                         (key, json.dumps(value)),
                     )
         return self.get_panel_settings()
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT username, role, created_at FROM admin_users ORDER BY role DESC, username ASC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_user(self, username: str) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT username, password_hash, role, created_at FROM admin_users WHERE lower(username) = lower(?)",
+                (username,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_user(self, username: str, password_hash: str, role: str) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO admin_users (username, password_hash, role, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET
+                    password_hash = excluded.password_hash,
+                    role = excluded.role
+                """,
+                (username, password_hash, role, now_iso),
+            )
+
+    def update_user_role(self, username: str, role: str) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE admin_users SET role = ? WHERE lower(username) = lower(?)",
+                (role, username),
+            )
+            return cur.rowcount > 0
+
+    def delete_user(self, username: str) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM admin_users WHERE lower(username) = lower(?)",
+                (username,),
+            )
+            return cur.rowcount > 0

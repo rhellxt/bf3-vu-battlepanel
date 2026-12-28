@@ -7,10 +7,12 @@ from collections import defaultdict
 import hashlib
 import hmac
 import json
+import secrets
 import time
 from typing import Any
 
 SESSION_COOKIE_NAME = "bf3_admin_session"
+PBKDF2_ITERATIONS = 200_000
 
 
 class LoginRateLimiter:
@@ -48,9 +50,34 @@ def verify_credentials(
     return user_ok and pass_ok
 
 
-def create_session_token(username: str, secret: str, ttl_seconds: int) -> str:
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("ascii"), PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    parts = stored_hash.split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        iterations = int(parts[1])
+    except ValueError:
+        return False
+    salt, expected_hex = parts[2], parts[3]
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("ascii"), iterations)
+    return hmac.compare_digest(dk.hex(), expected_hex)
+
+
+def create_session_token(
+    username: str,
+    secret: str,
+    ttl_seconds: int,
+    role: str = "superadmin",
+) -> str:
     payload = {
         "u": username,
+        "r": role,
         "exp": int(time.time()) + ttl_seconds,
     }
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")

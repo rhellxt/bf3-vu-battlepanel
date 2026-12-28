@@ -17,7 +17,7 @@ export default function App() {
   const [clientPingMs, setClientPingMs] = useState<number | null>(null)
   const [rankings, setRankings] = useState<RankingsResponse | null>(null)
   const [countdown, setCountdown] = useState(300)
-  const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null })
+  const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null, role: null })
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard')
   const [loginOpen, setLoginOpen] = useState(false)
@@ -157,9 +157,22 @@ export default function App() {
 
   const handleLogout = async () => {
     await api.logout()
-    setAuth({ authenticated: false, username: null })
+    setAuth({ authenticated: false, username: null, role: null })
     if (activeTab === 'admin') setActiveTab('dashboard')
     notify('ok', t.toastLogoutOk)
+  }
+
+  const handleBanPlayer = (name: string) => {
+    const reason = window.prompt(
+      locale === 'pt-BR' ? `Motivo do BAN permanente para ${name}:` : `Permanent BAN reason for ${name}:`,
+      locale === 'pt-BR' ? 'Regra do servidor' : 'Server rule violation',
+    )
+    if (reason !== null) {
+      void runAdmin(
+        () => api.banPlayer(name, reason || 'Banned by admin', 0),
+        locale === 'pt-BR' ? `${name} banido permanentemente` : `${name} permanently banned`,
+      )
+    }
   }
 
   const footerLine =
@@ -258,6 +271,7 @@ export default function App() {
                   )
                 }
               }}
+              onBanPlayer={handleBanPlayer}
             />
 
             <RankingCard
@@ -294,6 +308,7 @@ export default function App() {
                 )
               }
             }}
+            onBanPlayer={handleBanPlayer}
           />
         )}
 
@@ -323,6 +338,9 @@ export default function App() {
         {activeTab === 'admin' && auth.authenticated && (
           <AdminSettingsPanel
             busy={busy}
+            isSuperadmin={auth.role === 'superadmin'}
+            currentUsername={auth.username ?? ''}
+            humanPlayersOnline={status?.players.total_humans ?? 0}
             locale={locale}
             t={t}
             auditEntries={audit}

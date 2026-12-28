@@ -19,16 +19,10 @@ external database dependencies.
   - Full `MapList` rotation grouped by game mode, highlighting current and next maps.
   - Real-time US vs RU scoreboard with automatic **`fun-bots` anti-bot separation**.
   - **Monthly Human-Only Ranking** (Score, K/D, SPM, Wins) persisted in SQLite.
-- **Authenticated Admin Mode:**
-  - HMAC-signed `HttpOnly` cookie sessions with login rate limiting.
-  - Instant map switching, next-map queue, round restart, and skip round.
-  - In-game `admin.say` (chat) and `admin.yell` (screen) messaging to all, team, or player.
-  - Player moderation (move team, kill, kick) and raw Frostbite RCON console.
-  - Categorized Admin Settings: live Branding & Rules editor (persisted in SQLite, with optional
-    `vars.serverName` sync), 1-click Gameplay Presets (Normal, Hardcore, Infantry Only, Clean VU),
-    Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, live
-    VU tickrate/FPS telemetry, `modList.*` mod manager, and optional `Startup.txt` synchronization.
-  - Persistent admin action audit log.
+- **Role-Based Admin Mode (`superadmin` vs `admin`):**
+  - HMAC-signed `HttpOnly` cookie sessions with login rate limiting and PBKDF2-SHA256 password hashing.
+  - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell`, player move/kill/kick/ban, and audit log.
+  - **`superadmin`:** full access to Branding & Rules editor, 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, and an explicit BF3 Server Restart button (with online-player warning modal).
 
 ## Quick Start (Docker Compose)
 
@@ -91,6 +85,9 @@ external database dependencies.
 | `SESSION_SECRET` | *(random)* | 64-char hex HMAC signing key for session cookies |
 | `COOKIE_SECURE` | `false` | Set `true` when serving over HTTPS |
 | `STARTUP_TXT_PATH` | *(empty)* | Optional path to mounted `Startup.txt` to persist `vars.*`/`vu.*` changes |
+| `PELICAN_URL` | *(empty)* | Optional Pelican Panel base URL for superadmin server restarts |
+| `PELICAN_API_KEY` | *(empty)* | Optional Pelican Client API key for superadmin server restarts |
+| `PELICAN_SERVER_ID` | *(empty)* | Optional Pelican server short ID (falls back to RCON `admin.shutDown`) |
 
 ## Security Notes
 

@@ -1,24 +1,32 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   Gamepad2,
   Package,
+  Power,
   RefreshCw,
   Save,
   Sliders,
   Sparkles,
   Terminal,
+  Trash2,
+  UserPlus,
+  Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from '../api'
 import type { Locale, Messages } from '../i18n'
-import type { AdminSettingsResponse, AuditEntry } from '../types'
+import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, UserRole } from '../types'
 import { AdminBar } from './AdminBar'
 
-type AdminSection = 'actions' | 'branding' | 'gameplay' | 'mods'
+type AdminSection = 'actions' | 'branding' | 'gameplay' | 'mods' | 'users'
 
 interface AdminSettingsPanelProps {
   busy: boolean
+  isSuperadmin: boolean
+  currentUsername: string
+  humanPlayersOnline: number
   locale: Locale
   t: Messages
   auditEntries: AuditEntry[]
@@ -98,6 +106,9 @@ const MODE_PRESET_CARDS = [
 
 export function AdminSettingsPanel({
   busy,
+  isSuperadmin,
+  currentUsername,
+  humanPlayersOnline,
   locale,
   t,
   auditEntries,
@@ -114,6 +125,11 @@ export function AdminSettingsPanel({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [cfg, setCfg] = useState<AdminSettingsResponse | null>(null)
+  const [users, setUsers] = useState<AdminUserEntry[]>([])
+  const [newUser, setNewUser] = useState('')
+  const [newPass, setNewPass] = useState('')
+  const [newRole, setNewRole] = useState<UserRole>('admin')
+  const [restartConfirmOpen, setRestartConfirmOpen] = useState(false)
 
   // Branding form state
   const [title, setTitle] = useState('')
@@ -151,11 +167,30 @@ export function AdminSettingsPanel({
     }
   }, [onNotify, t.errCommand])
 
+  const loadUsers = useCallback(async () => {
+    if (!isSuperadmin) return
+    setLoading(true)
+    try {
+      const data = await api.listUsers()
+      setUsers(data.users)
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setLoading(false)
+    }
+  }, [isSuperadmin, onNotify, t.errCommand])
+
   useEffect(() => {
-    if (section !== 'actions' && !cfg) {
+    if (!isSuperadmin) {
+      setSection('actions')
+      return
+    }
+    if (section === 'users') {
+      void loadUsers()
+    } else if (section !== 'actions' && !cfg) {
       void loadSettings()
     }
-  }, [section, cfg, loadSettings])
+  }, [isSuperadmin, section, cfg, loadSettings, loadUsers])
 
   const handleSaveBranding = async (e: FormEvent) => {
     e.preventDefault()
@@ -269,11 +304,84 @@ export function AdminSettingsPanel({
     }
   }
 
+  const handleServerRestart = async () => {
+    setSaving(true)
+    try {
+      const res = await api.restartServer()
+      setRestartConfirmOpen(false)
+      onNotify(
+        'ok',
+        isPt
+          ? `Reinício do servidor BF3 disparado via ${res.method.toUpperCase()}!`
+          : `BF3 server restart triggered via ${res.method.toUpperCase()}!`,
+      )
+      await Promise.all([onRefreshStatus(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleSaveUser = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!newUser.trim() || newPass.length < 6) return
+    setSaving(true)
+    try {
+      await api.upsertUser(newUser.trim(), newPass, newRole)
+      onNotify(
+        'ok',
+        isPt
+          ? `Usuário ${newUser.trim()} (${newRole}) salvo!`
+          : `User ${newUser.trim()} (${newRole}) saved!`,
+      )
+      setNewUser('')
+      setNewPass('')
+      setNewRole('admin')
+      await Promise.all([loadUsers(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDeleteUser = async (username: string) => {
+    if (!window.confirm(isPt ? `Remover o usuário ${username}?` : `Remove user ${username}?`)) {
+      return
+    }
+    setSaving(true)
+    try {
+      await api.deleteUser(username)
+      onNotify('ok', isPt ? `Usuário ${username} removido.` : `User ${username} removed.`)
+      await Promise.all([loadUsers(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const subTabs: { id: AdminSection; label: string; icon: typeof Terminal }[] = [
-    { id: 'actions', label: isPt ? 'AÇÕES & CONSOLE' : 'ACTIONS & CONSOLE', icon: Terminal },
-    { id: 'branding', label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
-    { id: 'gameplay', label: isPt ? 'GAMEPLAY & PRESETS' : 'GAMEPLAY & PRESETS', icon: Gamepad2 },
-    { id: 'mods', label: isPt ? 'MODS & SPECS' : 'MODS & SPECS', icon: Package },
+    {
+      id: 'actions',
+      label: isSuperadmin
+        ? isPt
+          ? 'AÇÕES & CONSOLE'
+          : 'ACTIONS & CONSOLE'
+        : isPt
+          ? 'AÇÕES & AUDITORIA'
+          : 'ACTIONS & AUDIT',
+      icon: Terminal,
+    },
+    ...(isSuperadmin
+      ? [
+          { id: 'branding' as AdminSection, label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
+          { id: 'gameplay' as AdminSection, label: isPt ? 'GAMEPLAY & PRESETS' : 'GAMEPLAY & PRESETS', icon: Gamepad2 },
+          { id: 'mods' as AdminSection, label: isPt ? 'MODS & SPECS' : 'MODS & SPECS', icon: Package },
+          { id: 'users' as AdminSection, label: isPt ? 'USUÁRIOS' : 'USERS', icon: Users },
+        ]
+      : []),
   ]
 
   const availableMods = Array.from(
@@ -336,7 +444,7 @@ export function AdminSettingsPanel({
           )}
           {section !== 'actions' && (
             <button
-              onClick={() => void loadSettings()}
+              onClick={() => void (section === 'users' ? loadUsers() : loadSettings())}
               disabled={loading}
               className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40"
             >
@@ -354,6 +462,7 @@ export function AdminSettingsPanel({
           locale={locale}
           t={t}
           fullMode
+          isSuperadmin={isSuperadmin}
           auditEntries={auditEntries}
           onSendMessage={onSendMessage}
           onRestartRound={onRestartRound}
@@ -711,6 +820,27 @@ export function AdminSettingsPanel({
                 ? 'O tickrate (30Hz/60Hz/120Hz) é definido na inicialização do servidor VU (-high60 / SERVER_FREQUENCY no Pelican) e não pode ser alterado ao vivo via RCON.'
                 : 'Tickrate (30Hz/60Hz/120Hz) is set at VU server startup (-high60 / SERVER_FREQUENCY in Pelican) and cannot be changed live over RCON.'}
             </p>
+
+            {/* Superadmin Server Restart Control */}
+            <div className="border-t border-[#182b3c] pt-3">
+              <button
+                disabled={saving}
+                onClick={() => setRestartConfirmOpen(true)}
+                className="hud-title flex w-full items-center justify-center gap-2 rounded border border-red-500/50 bg-red-600/20 px-3 py-2 text-xs font-bold text-red-200 transition hover:bg-red-600/35 disabled:opacity-40"
+              >
+                <Power className="h-3.5 w-3.5" />
+                {isPt ? 'REINICIAR SERVIDOR BF3' : 'RESTART BF3 SERVER'}
+              </button>
+              <p className="mt-1.5 text-center text-[10px] text-slate-500">
+                {cfg?.pelican_restart_configured
+                  ? isPt
+                    ? 'Via API do Pelican Panel (apenas Superadmin)'
+                    : 'Via Pelican Panel API (Superadmin only)'
+                  : isPt
+                    ? 'Via RCON admin.shutDown (Wings reinicia automaticamente)'
+                    : 'Via RCON admin.shutDown (auto-restarted by Wings/Docker)'}
+              </p>
+            </div>
           </section>
 
           <section className="hud-card rounded-lg p-4">
@@ -786,6 +916,184 @@ export function AdminSettingsPanel({
               )}
             </div>
           </section>
+        </div>
+      )}
+
+      {/* SECTION 5: Users & Roles (Superadmin only) */}
+      {section === 'users' && isSuperadmin && (
+        <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <form onSubmit={handleSaveUser} className="hud-card space-y-3 rounded-lg p-4">
+            <div className="flex items-center gap-2 text-[#f26b1d]">
+              <UserPlus className="h-4 w-4" />
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt ? 'ADICIONAR / ATUALIZAR ADMIN' : 'ADD / UPDATE ADMIN'}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-400">
+              {isPt
+                ? 'Admin normal: troca mapas, envia mensagens, move, kill, kick e ban. Superadmin: acesso total (configs, presets, mods, RCON, usuários e restart).'
+                : 'Normal admin: maps, messages, move, kill, kick & ban. Superadmin: full access (settings, presets, mods, RCON, users & server restart).'}
+            </p>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                {isPt ? 'Usuário' : 'Username'}
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={48}
+                pattern="^[a-zA-Z0-9_.-]+$"
+                value={newUser}
+                onChange={(e) => setNewUser(e.target.value)}
+                placeholder="ex: moderador1"
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                {isPt ? 'Senha (mín. 6 caracteres)' : 'Password (min 6 chars)'}
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                {isPt ? 'Categoria / Permissão' : 'Role'}
+              </label>
+              <select
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value as UserRole)}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+              >
+                <option value="admin">Admin ({isPt ? 'Básico: mapas, kick, ban, chat' : 'Basic: maps, kick, ban, chat'})</option>
+                <option value="superadmin">Superadmin ({isPt ? 'Total: configs, mods, RCON, restart' : 'Full: settings, mods, RCON, restart'})</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="hud-title flex w-full items-center justify-center gap-1.5 rounded bg-[#f26b1d] px-4 py-2 text-xs font-bold text-white hover:bg-orange-500 disabled:opacity-40"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {isPt ? 'Salvar Usuário' : 'Save User'}
+            </button>
+          </form>
+
+          <section className="hud-card rounded-lg p-4">
+            <h3 className="hud-title text-sm font-bold text-white">
+              {isPt ? 'USUÁRIOS COM ACESSO AO PAINEL' : 'PANEL ADMIN USERS'}
+            </h3>
+            <div className="mt-3 space-y-2">
+              {users.map((u) => {
+                const isEnv = u.source === 'env'
+                const isSelf = u.username.toLowerCase() === currentUsername.toLowerCase()
+                return (
+                  <div
+                    key={u.username}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#1d3245] bg-[#0a131c]/80 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-white">
+                        {u.username}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                          u.role === 'superadmin'
+                            ? 'bg-[#f26b1d]/20 text-[#f26b1d]'
+                            : 'bg-cyan-500/15 text-cyan-300'
+                        }`}
+                      >
+                        {u.role}
+                      </span>
+                      {isEnv && (
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                          .env
+                        </span>
+                      )}
+                    </div>
+
+                    {!isEnv && !isSelf && (
+                      <button
+                        disabled={saving}
+                        onClick={() => void handleDeleteUser(u.username)}
+                        className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs text-red-300 hover:bg-red-500/25 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {isPt ? 'Remover' : 'Delete'}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Explicit Server Restart Confirmation Modal */}
+      {restartConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="hud-card w-full max-w-md rounded-lg border-red-500/50 p-5">
+            <div className="flex items-center gap-2 text-red-400">
+              <AlertTriangle className="h-5 w-5" />
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt ? 'CONFIRMAR REINÍCIO DO SERVIDOR BF3' : 'CONFIRM BF3 SERVER RESTART'}
+              </h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-300">
+              {isPt
+                ? 'Isso irá encerrar a partida atual e reiniciar o processo do servidor BF3 Venice Unleashed (necessário para aplicar alterações no ModList.txt).'
+                : 'This will end the current match and restart the BF3 Venice Unleashed server process (required to apply ModList.txt changes).'}
+            </p>
+            <div
+              className={`mt-3 rounded border px-3 py-2 text-xs font-semibold ${
+                humanPlayersOnline > 0
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+              }`}
+            >
+              {humanPlayersOnline > 0
+                ? isPt
+                  ? `Atenção: há ${humanPlayersOnline} jogador(es) humano(s) conectado(s) agora!`
+                  : `Warning: ${humanPlayersOnline} human player(s) currently connected!`
+                : isPt
+                  ? 'Nenhum jogador humano conectado no momento — reinício seguro.'
+                  : 'No human players connected right now — safe to restart.'}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                onClick={() => setRestartConfirmOpen(false)}
+                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                {isPt ? 'Cancelar' : 'Cancel'}
+              </button>
+              <button
+                disabled={saving}
+                onClick={() => void handleServerRestart()}
+                className="hud-title inline-flex items-center gap-1.5 rounded bg-red-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-40"
+              >
+                <Power className="h-3.5 w-3.5" />
+                {saving
+                  ? isPt
+                    ? 'Reiniciando...'
+                    : 'Restarting...'
+                  : isPt
+                    ? 'Sim, Reiniciar Agora'
+                    : 'Yes, Restart Now'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

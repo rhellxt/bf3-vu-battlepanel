@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
 import logging
 import os
 import shlex
 from typing import Any, Literal
+import urllib.error
+import urllib.request
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
@@ -17,7 +20,9 @@ from .auth import (
     SESSION_COOKIE_NAME,
     LoginRateLimiter,
     create_session_token,
+    hash_password,
     verify_credentials,
+    verify_password,
     verify_session_token,
 )
 from .collector import ServerCollector
@@ -142,6 +147,22 @@ class ModToggleRequest(BaseModel):
     enabled: bool
 
 
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=48, pattern=r"^[a-zA-Z0-9_.-]+$")
+    password: str = Field(min_length=6, max_length=128)
+    role: Literal["admin", "superadmin"] = "admin"
+
+
+class BanPlayerRequest(BaseModel):
+    player_name: str = Field(min_length=1, max_length=64)
+    reason: str = Field(default="Banned by admin", max_length=128)
+    duration_seconds: int = Field(default=0, ge=0, le=31_536_000)
+
+
+class ServerRestartRequest(BaseModel):
+    confirm: bool = False
+
+
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
     cfg = settings or load_settings()
     store = RankingStore(cfg.db_path)
@@ -165,12 +186,33 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
     app = FastAPI(title="BF3 VU Admin & Status Panel", version="0.1.0", lifespan=lifespan)
 
-    def require_admin(request: Request) -> str:
+    def _current_session(request: Request) -> tuple[str, str] | None:
         token = request.cookies.get(SESSION_COOKIE_NAME)
         payload = verify_session_token(token, cfg.session_secret)
         if not payload:
+            return None
+        username = str(payload.get("u", ""))
+        role = str(payload.get("r", "admin"))
+        if not username:
+            return None
+        return username, role
+
+    def require_admin(request: Request) -> str:
+        sess = _current_session(request)
+        if not sess:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin login required")
-        return str(payload.get("u", "admin"))
+        return sess[0]
+
+    def require_superadmin(request: Request) -> str:
+        sess = _current_session(request)
+        if not sess:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin login required")
+        if sess[1] != "superadmin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Superadmin privileges required",
+            )
+        return sess[0]
 
     def run_rcon_or_502(*words: str) -> list[str]:
         try:
@@ -209,11 +251,10 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
     @app.get("/api/auth/me")
     def auth_me(request: Request) -> dict[str, Any]:
-        token = request.cookies.get(SESSION_COOKIE_NAME)
-        payload = verify_session_token(token, cfg.session_secret)
-        if not payload:
-            return {"authenticated": False, "username": None}
-        return {"authenticated": True, "username": payload.get("u")}
+        sess = _current_session(request)
+        if not sess:
+            return {"authenticated": False, "username": None, "role": None}
+        return {"authenticated": True, "username": sess[0], "role": sess[1]}
 
     @app.post("/api/auth/login")
     def auth_login(body: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
@@ -223,12 +264,27 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many failed login attempts. Try again in a few minutes.",
             )
-        if not verify_credentials(body.username, body.password, cfg.admin_username, cfg.admin_password):
+
+        auth_user: str | None = None
+        auth_role: str | None = None
+
+        # 1. Check primary .env superadmin account
+        if verify_credentials(body.username, body.password, cfg.admin_username, cfg.admin_password):
+            auth_user = cfg.admin_username
+            auth_role = "superadmin"
+        else:
+            # 2. Check SQLite admin_users table
+            db_user = store.get_user(body.username.strip())
+            if db_user and verify_password(body.password, db_user["password_hash"]):
+                auth_user = db_user["username"]
+                auth_role = db_user["role"] if db_user["role"] in {"admin", "superadmin"} else "admin"
+
+        if not auth_user or not auth_role:
             limiter.record_failure(client_ip)
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
         limiter.reset(client_ip)
-        token = create_session_token(cfg.admin_username, cfg.session_secret, cfg.session_ttl_seconds)
+        token = create_session_token(auth_user, cfg.session_secret, cfg.session_ttl_seconds, role=auth_role)
         response.set_cookie(
             key=SESSION_COOKIE_NAME,
             value=token,
@@ -238,13 +294,13 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             secure=cfg.cookie_secure,
             path="/",
         )
-        store.log_admin_action(cfg.admin_username, "login", f"from {client_ip}")
-        return {"authenticated": True, "username": cfg.admin_username}
+        store.log_admin_action(auth_user, "login", f"role={auth_role} from {client_ip}")
+        return {"authenticated": True, "username": auth_user, "role": auth_role}
 
     @app.post("/api/auth/logout")
     def auth_logout(response: Response) -> dict[str, Any]:
         response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
-        return {"authenticated": False}
+        return {"authenticated": False, "username": None, "role": None}
 
     # --- Admin RCON endpoints ---
 
@@ -306,6 +362,21 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         collector.poll_once()
         return {"ok": True}
 
+    @app.post("/api/admin/player/ban")
+    def admin_ban_player(body: BanPlayerRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        if body.duration_seconds > 0:
+            run_rcon_or_502("banList.add", "name", body.player_name, "seconds", str(body.duration_seconds), body.reason)
+        else:
+            run_rcon_or_502("banList.add", "name", body.player_name, "perm", body.reason)
+        try:
+            rcon.execute("banList.save")
+        except RconError:
+            pass
+        dur_label = f"{body.duration_seconds}s" if body.duration_seconds > 0 else "perm"
+        store.log_admin_action(admin, "player.ban", f"{body.player_name} ({dur_label}): {body.reason}")
+        collector.poll_once()
+        return {"ok": True}
+
     @app.post("/api/admin/player/kill")
     def admin_kill_player(body: PlayerActionRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
         run_rcon_or_502("admin.killPlayer", body.player_name)
@@ -330,7 +401,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         return {"ok": True}
 
     @app.post("/api/admin/rcon")
-    def admin_raw_rcon(body: RawRconRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+    def admin_raw_rcon(body: RawRconRequest, admin: str = Depends(require_superadmin)) -> dict[str, Any]:
         try:
             words = shlex.split(body.command)
         except ValueError as exc:
@@ -352,7 +423,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         return {"entries": store.get_recent_audit(limit=30)}
 
     @app.get("/api/admin/settings")
-    def admin_get_settings(admin: str = Depends(require_admin)) -> dict[str, Any]:
+    def admin_get_settings(admin: str = Depends(require_superadmin)) -> dict[str, Any]:
         _ = admin
         panel_overrides = store.get_panel_settings()
         live_error: str | None = None
@@ -379,6 +450,9 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 "ranking_note": panel_overrides.get("ranking_note") or "",
             },
             "startup_sync_enabled": bool(cfg.startup_txt_path and os.path.isfile(cfg.startup_txt_path)),
+            "pelican_restart_configured": bool(
+                cfg.pelican_url and cfg.pelican_api_key and cfg.pelican_server_id
+            ),
             "live_error": live_error,
             "vars": live_data["vars"],
             "vu": live_data["vu"],
@@ -389,7 +463,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.put("/api/admin/panel-settings")
     def admin_update_panel_settings(
         body: PanelSettingsRequest,
-        admin: str = Depends(require_admin),
+        admin: str = Depends(require_superadmin),
     ) -> dict[str, Any]:
         updates: dict[str, Any] = {}
         if body.title is not None:
@@ -431,7 +505,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.put("/api/admin/server-vars")
     def admin_update_server_vars(
         body: ServerVarsRequest,
-        admin: str = Depends(require_admin),
+        admin: str = Depends(require_superadmin),
     ) -> dict[str, Any]:
         if not body.vars:
             raise HTTPException(status_code=400, detail="No variables provided")
@@ -474,7 +548,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.post("/api/admin/presets/{preset_id}")
     def admin_apply_preset(
         preset_id: str,
-        admin: str = Depends(require_admin),
+        admin: str = Depends(require_superadmin),
     ) -> dict[str, Any]:
         if preset_id in GAMEPLAY_PRESETS:
             preset_vars = GAMEPLAY_PRESETS[preset_id]
@@ -522,7 +596,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.post("/api/admin/mods/toggle")
     def admin_toggle_mod(
         body: ModToggleRequest,
-        admin: str = Depends(require_admin),
+        admin: str = Depends(require_superadmin),
     ) -> dict[str, Any]:
         cmd = "modList.Add" if body.enabled else "modList.Remove"
         run_rcon_or_502(cmd, body.mod_name)
@@ -532,6 +606,101 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             f"{body.mod_name} -> {'enabled' if body.enabled else 'disabled'}",
         )
         return {"ok": True, "mod_name": body.mod_name, "enabled": body.enabled, "restart_required": True}
+
+    @app.post("/api/admin/server/restart")
+    def admin_restart_server(
+        body: ServerRestartRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if not body.confirm:
+            raise HTTPException(status_code=400, detail="Explicit confirmation required to restart server")
+
+        method = "rcon"
+        if cfg.pelican_url and cfg.pelican_api_key and cfg.pelican_server_id:
+            url = f"{cfg.pelican_url}/api/client/servers/{cfg.pelican_server_id}/power"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"signal": "restart"}).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Authorization": f"Bearer {cfg.pelican_api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=8.0) as resp:
+                    if resp.status not in (200, 202, 204):
+                        raise HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=f"Pelican API returned HTTP {resp.status}",
+                        )
+                method = "pelican"
+            except urllib.error.URLError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Pelican restart request failed: {exc}",
+                ) from exc
+        else:
+            run_rcon_or_502("admin.shutDown")
+
+        store.log_admin_action(admin, "server.restart", f"triggered via {method}")
+        return {"ok": True, "method": method}
+
+    @app.get("/api/admin/users")
+    def admin_list_users(admin: str = Depends(require_superadmin)) -> dict[str, Any]:
+        _ = admin
+        users: list[dict[str, Any]] = [
+            {
+                "username": cfg.admin_username,
+                "role": "superadmin",
+                "source": "env",
+                "created_at": None,
+            }
+        ]
+        for u in store.list_users():
+            users.append(
+                {
+                    "username": u["username"],
+                    "role": u["role"],
+                    "source": "db",
+                    "created_at": u["created_at"],
+                }
+            )
+        return {"users": users}
+
+    @app.post("/api/admin/users")
+    def admin_upsert_user(
+        body: UserCreateRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        uname = body.username.strip()
+        if uname.lower() == cfg.admin_username.lower():
+            raise HTTPException(
+                status_code=400,
+                detail="Primary .env superadmin account cannot be modified here",
+            )
+        store.upsert_user(uname, hash_password(body.password), body.role)
+        store.log_admin_action(admin, "users.upsert", f"{uname} (role={body.role})")
+        return {"ok": True, "username": uname, "role": body.role}
+
+    @app.delete("/api/admin/users/{username}")
+    def admin_delete_user(
+        username: str,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if username.lower() == cfg.admin_username.lower():
+            raise HTTPException(
+                status_code=400,
+                detail="Primary .env superadmin account cannot be deleted",
+            )
+        if username.lower() == admin.lower():
+            raise HTTPException(status_code=400, detail="You cannot delete your own active account")
+        deleted = store.delete_user(username)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="User not found")
+        store.log_admin_action(admin, "users.delete", username)
+        return {"ok": True, "username": username}
 
     # --- Serve compiled React SPA if present ---
     static_dir = cfg.static_dir

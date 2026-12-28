@@ -4,6 +4,10 @@ Timeline of changes for `bf3server`.
 
 ## _Unreleased_
 
+- **RBAC, User Management & Server Restart:** Added `superadmin` vs `admin` role separation,
+  SQLite-backed admin user management with PBKDF2-SHA256 password hashing, permanent player ban
+  (`banList.add`), and a superadmin-only BF3 server restart button with online-player confirmation
+  modal (supporting Pelican Client API or RCON `admin.shutDown` fallback).
 - **Admin Panel & VU Controls:** Added categorized Admin Panel sections (`Actions & Console`,
   `Branding & Text`, `Gameplay & Presets`, `Mods & Specs`) with SQLite-backed customizable rules,
   ranking description, and branding, live `vars.serverName` sync, 1-click gameplay presets (Normal,

@@ -122,10 +122,17 @@ export function Header({
                 <button
                   onClick={onLogout}
                   title={t.logoutTitle}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition ${
+                    auth.role === 'superadmin'
+                      ? 'border-[#f26b1d]/50 bg-[#f26b1d]/15 text-orange-200 hover:bg-[#f26b1d]/25'
+                      : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                  }`}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   {auth.username}
+                  <span className="rounded bg-black/30 px-1 font-mono text-[9px] uppercase">
+                    {auth.role === 'superadmin' ? 'SUPER' : 'ADMIN'}
+                  </span>
                   <LogOut className="ml-0.5 h-3 w-3 opacity-80" />
                 </button>
               ) : (

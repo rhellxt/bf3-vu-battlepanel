@@ -65,6 +65,9 @@ class Settings:
     # Storage & polling
     db_path: str
     startup_txt_path: str
+    pelican_url: str
+    pelican_api_key: str
+    pelican_server_id: str
     poll_interval_seconds: int
     rank_flush_interval_seconds: int
     static_dir: str
@@ -117,6 +120,9 @@ def load_settings() -> Settings:
         cookie_secure=_env_bool("COOKIE_SECURE", False),
         db_path=os.getenv("DB_PATH", "/data/bf3panel.db"),
         startup_txt_path=os.getenv("STARTUP_TXT_PATH", "").strip(),
+        pelican_url=os.getenv("PELICAN_URL", "").strip().rstrip("/"),
+        pelican_api_key=os.getenv("PELICAN_API_KEY", "").strip(),
+        pelican_server_id=os.getenv("PELICAN_SERVER_ID", "").strip(),
         poll_interval_seconds=max(3, _env_int("POLL_INTERVAL_SECONDS", 5)),
         rank_flush_interval_seconds=max(30, _env_int("RANK_FLUSH_INTERVAL_SECONDS", 300)),
         static_dir=os.getenv("STATIC_DIR", "/app/static"),
