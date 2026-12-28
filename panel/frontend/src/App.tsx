@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import { AdminBar } from './components/AdminBar'
 import { AdminSettingsPanel } from './components/AdminSettingsPanel'
+import { GuideView } from './components/GuideView'
 import { Header } from './components/Header'
 import { LoginModal } from './components/LoginModal'
 import { MapRotationCard } from './components/MapRotationCard'
@@ -345,6 +346,8 @@ export default function App() {
         )}
 
         {activeTab === 'rules' && <RulesView status={status} t={t} />}
+
+        {activeTab === 'guide' && <GuideView status={status} locale={locale} />}
 
         {activeTab === 'admin' && auth.authenticated && (
           <AdminSettingsPanel

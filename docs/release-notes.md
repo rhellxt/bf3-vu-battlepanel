@@ -4,6 +4,9 @@ Timeline of changes for `bf3server`.
 
 ## _Unreleased_
 
+- **Player Onboarding Guide:** Added a bilingual (`EN` / `PT-BR`) `GUIA` / `HOW TO PLAY` tab
+  walking players step-by-step through installing BF3 via EA App/Steam, creating a Venice
+  Unleashed account, installing the VU client, and joining the server with 1-click copy buttons.
 - **Battlelog-Style Player Stats (Phase 1):** Added a persistent Frostbite 2 RCON event listener
   (`admin.eventsEnabled true`) capturing live `player.onKill` events into SQLite (`weapons_catalog`,
   weapon/vehicle kills & headshots, HS %, best killstreak, melee/dogtag kills, favorite victim &

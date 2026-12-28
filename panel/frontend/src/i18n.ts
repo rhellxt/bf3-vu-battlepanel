@@ -7,6 +7,7 @@ export interface Messages {
   navMaps: string
   navRanking: string
   navRules: string
+  navGuide: string
   navAdmin: string
   serverOnline: string
   serverOffline: string
@@ -149,6 +150,7 @@ const EN: Messages = {
   navMaps: 'MAP ROTATION',
   navRanking: 'MONTHLY RANKING',
   navRules: 'RULES & INFO',
+  navGuide: 'HOW TO PLAY',
   navAdmin: 'ADMIN PANEL',
   serverOnline: 'SERVER ONLINE',
   serverOffline: 'SERVER OFFLINE',
@@ -303,6 +305,7 @@ const PT_BR: Messages = {
   navMaps: 'ROTAÇÃO DE MAPAS',
   navRanking: 'RANKING MENSAL',
   navRules: 'REGRAS & INFO',
+  navGuide: 'GUIA',
   navAdmin: 'PAINEL ADMIN',
   serverOnline: 'SERVIDOR ONLINE',
   serverOffline: 'SERVIDOR OFFLINE',

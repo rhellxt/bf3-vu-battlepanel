@@ -123,7 +123,7 @@ export interface AuditEntry {
   detail: string
 }
 
-export type ActiveTab = 'dashboard' | 'scoreboard' | 'maps' | 'ranking' | 'rules' | 'admin'
+export type ActiveTab = 'dashboard' | 'scoreboard' | 'maps' | 'ranking' | 'rules' | 'guide' | 'admin'
 
 export interface AdminSettingsResponse {
   panel: {
