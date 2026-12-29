@@ -53,7 +53,7 @@ export function MatchCard({ status, t }: MatchCardProps) {
 
       {/* Tactical Map Banner with Official Artwork + Radar Overlay */}
       <div
-        className="relative mt-3 h-40 overflow-hidden rounded-md border border-[#233c52]"
+        className="relative mt-3 h-32 overflow-hidden rounded-md border border-[#233c52]"
         style={{
           background: `linear-gradient(135deg, ${theme.from} 0%, ${theme.via} 55%, ${theme.to} 100%)`,
         }}
@@ -97,7 +97,7 @@ export function MatchCard({ status, t }: MatchCardProps) {
 
         <svg
           viewBox="0 0 120 120"
-          className="absolute -right-2 top-2 h-28 w-28 opacity-80"
+          className="pointer-events-none absolute right-2 top-1/2 h-20 w-20 -translate-y-1/2 opacity-75"
           aria-hidden="true"
         >
           <circle cx="60" cy="60" r="48" fill="rgba(14, 116, 144, 0.14)" stroke="#22d3ee" strokeOpacity="0.45" strokeWidth="1" />
