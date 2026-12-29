@@ -280,3 +280,44 @@ export interface BattleReportDetail extends BattleReportSummary {
   }
   top_weapons: BattleReportWeapon[]
 }
+
+export interface KillFeedEntry {
+  timestamp: string
+  killer: string
+  victim: string
+  weapon_id: string
+  weapon_name: string
+  weapon_category: string
+  headshot: boolean
+  killer_is_bot: boolean
+  victim_is_bot: boolean
+}
+
+export interface ChatFeedEntry {
+  timestamp: string
+  speaker: string
+  message: string
+  scope: 'all' | 'us' | 'ru' | 'team' | 'squad' | 'player'
+  is_server: boolean
+  is_bot: boolean
+}
+
+export interface LiveFeedResponse {
+  events_connected: boolean
+  kills: KillFeedEntry[]
+  chat: ChatFeedEntry[]
+}
+
+export interface BanEntry {
+  id_type: 'name' | 'guid' | 'ip' | string
+  id_value: string
+  ban_type: string
+  seconds_left: number
+  rounds_left: number
+  reason: string
+}
+
+export interface MapsCatalogResponse {
+  maps: { id: string; name: string }[]
+  gamemodes: { id: string; label: string }[]
+}

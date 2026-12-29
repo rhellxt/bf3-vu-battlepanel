@@ -3,8 +3,11 @@ import type {
   AdminUserEntry,
   AuditEntry,
   AuthState,
+  BanEntry,
   BattleReportDetail,
   BattleReportSummary,
+  LiveFeedResponse,
+  MapsCatalogResponse,
   PlayerProfileResponse,
   RankingsResponse,
   ServerStatus,
@@ -46,6 +49,30 @@ export const api = {
     request<{ entries: BattleReportSummary[] }>(`/api/reports?limit=${limit}`),
   getReportDetail: (reportId: number) =>
     request<BattleReportDetail>(`/api/reports/${reportId}`),
+  getLiveFeed: (killLimit = 25, chatLimit = 30) =>
+    request<LiveFeedResponse>(`/api/live-feed?kill_limit=${killLimit}&chat_limit=${chatLimit}`),
+  getMapsCatalog: () => request<MapsCatalogResponse>('/api/maps/catalog'),
+  getBans: () => request<{ entries: BanEntry[] }>('/api/admin/bans'),
+  removeBan: (id_type: string, id_value: string) =>
+    request<{ ok: boolean }>('/api/admin/bans/remove', {
+      method: 'POST',
+      body: JSON.stringify({ id_type, id_value }),
+    }),
+  addMapToList: (map_id: string, gamemode: string, rounds = 1, index?: number) =>
+    request<{ ok: boolean }>('/api/admin/maplist/add', {
+      method: 'POST',
+      body: JSON.stringify({ map_id, gamemode, rounds, ...(index !== undefined ? { index } : {}) }),
+    }),
+  removeMapFromList: (index: number) =>
+    request<{ ok: boolean }>('/api/admin/maplist/remove', {
+      method: 'POST',
+      body: JSON.stringify({ index }),
+    }),
+  moveMapInList: (from_index: number, to_index: number) =>
+    request<{ ok: boolean }>('/api/admin/maplist/move', {
+      method: 'POST',
+      body: JSON.stringify({ from_index, to_index }),
+    }),
   getMe: () => request<AuthState>('/api/auth/me'),
   login: (username: string, password: string) =>
     request<AuthState>('/api/auth/login', {

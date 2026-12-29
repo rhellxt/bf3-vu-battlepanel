@@ -43,7 +43,9 @@ flowchart LR
      (`POST /api/auth/login`) with HMAC-signed `HttpOnly` session cookies, login rate limiting, and
      PBKDF2-SHA256 hashed SQLite users (`admin_users`) alongside the primary `.env` superadmin.
      - **`admin`:** map switching, next-map queue, round restart/skip, `admin.say`/`admin.yell`,
-       player move/kill/kick/ban (`banList.add`), and audit log.
+       player move/kill/kick/ban (`banList.add`), `BanList` unban management (`banList.list` /
+       `banList.remove`), `MapList` rotation editing (`mapList.add` / `mapList.remove` / reorder),
+       and audit log.
      - **`superadmin`:** categorized Admin Panel unlocking Branding & Rules editor (with optional
        live `vars.serverName` sync), 1-click Gameplay Presets & Special Mode Launchers (Gun Master,
        TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON

@@ -4,6 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Live Kill Feed & Chat + Admin BanList & MapList Manager:** Added `player.onChat` capture to the
+  persistent RCON event listener, a unified `GET /api/live-feed` endpoint, and a live Kill Feed &
+  Chat card on Dashboard and Scoreboard. Added full admin UI and RCON endpoints for listing/unbanning
+  `BanList` entries (`banList.list` / `banList.remove` / `banList.save`) and adding, removing, or
+  reordering `MapList` rotation entries (`mapList.add` / `mapList.remove` / `mapList.save`) via
+  `GET /api/maps/catalog`.
 - **Monthly Ranking Archive & Hall of Fame:** Added a month selector (`<` / dropdown / `>`) to
   browse archived monthly rankings (`GET /api/rankings?month=YYYY-MM`, returning
   `available_months` and `current_month`) and a **Hall of Fame — Monthly Champions** sidebar on the

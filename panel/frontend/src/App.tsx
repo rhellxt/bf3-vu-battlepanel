@@ -5,6 +5,7 @@ import { AdminSettingsPanel } from './components/AdminSettingsPanel'
 import { BattleReportsView } from './components/BattleReportsView'
 import { GuideView } from './components/GuideView'
 import { Header } from './components/Header'
+import { LiveFeedCard } from './components/LiveFeedCard'
 import { LoginModal } from './components/LoginModal'
 import { MapRotationCard } from './components/MapRotationCard'
 import { MatchCard } from './components/MatchCard'
@@ -244,23 +245,69 @@ export default function App() {
         )}
 
         {activeTab === 'dashboard' && (
-          <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)_380px]">
-            <div className="flex flex-col gap-4">
-              <MatchCard status={status} t={t} />
-              <MapRotationCard
+          <div className="space-y-4">
+            <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)_380px]">
+              <div className="flex flex-col gap-4">
+                <MatchCard status={status} t={t} />
+                <MapRotationCard
+                  status={status}
+                  isAdmin={auth.authenticated}
+                  busy={busy}
+                  t={t}
+                  onSwitchMap={(idx) =>
+                    void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)
+                  }
+                  onSetNextMap={(idx) =>
+                    void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
+                  }
+                />
+              </div>
+
+              <ScoreboardCard
                 status={status}
                 isAdmin={auth.authenticated}
                 busy={busy}
+                locale={locale}
                 t={t}
-                onSwitchMap={(idx) =>
-                  void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)
+                onMovePlayer={(name, team) =>
+                  void runAdmin(
+                    () => api.movePlayer(name, team),
+                    t.toastPlayerMoved(name, team === 1 ? t.teamUS : t.teamRU),
+                  )
                 }
-                onSetNextMap={(idx) =>
-                  void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
+                onKillPlayer={(name) =>
+                  void runAdmin(() => api.killPlayer(name), t.toastPlayerKilled(name))
                 }
+                onKickPlayer={(name) => {
+                  const reason = window.prompt(t.promptKickReason(name), t.promptKickDefault)
+                  if (reason !== null) {
+                    void runAdmin(
+                      () => api.kickPlayer(name, reason || 'Admin kick'),
+                      t.toastPlayerKicked(name),
+                    )
+                  }
+                }}
+                onBanPlayer={handleBanPlayer}
+                onSelectPlayer={setSelectedPlayer}
+              />
+
+              <RankingCard
+                rankings={rankings}
+                countdownSeconds={countdown}
+                selectedMonth={selectedRankingMonth}
+                locale={locale}
+                t={t}
+                onSelectMonth={handleSelectRankingMonth}
+                onSelectPlayer={setSelectedPlayer}
               />
             </div>
 
+            <LiveFeedCard locale={locale} onSelectPlayer={setSelectedPlayer} />
+          </div>
+        )}
+
+        {activeTab === 'scoreboard' && (
+          <div className="space-y-4">
             <ScoreboardCard
               status={status}
               isAdmin={auth.authenticated}
@@ -288,47 +335,8 @@ export default function App() {
               onBanPlayer={handleBanPlayer}
               onSelectPlayer={setSelectedPlayer}
             />
-
-            <RankingCard
-              rankings={rankings}
-              countdownSeconds={countdown}
-              selectedMonth={selectedRankingMonth}
-              locale={locale}
-              t={t}
-              onSelectMonth={handleSelectRankingMonth}
-              onSelectPlayer={setSelectedPlayer}
-            />
+            <LiveFeedCard locale={locale} onSelectPlayer={setSelectedPlayer} />
           </div>
-        )}
-
-        {activeTab === 'scoreboard' && (
-          <ScoreboardCard
-            status={status}
-            isAdmin={auth.authenticated}
-            busy={busy}
-            locale={locale}
-            t={t}
-            onMovePlayer={(name, team) =>
-              void runAdmin(
-                () => api.movePlayer(name, team),
-                t.toastPlayerMoved(name, team === 1 ? t.teamUS : t.teamRU),
-              )
-            }
-            onKillPlayer={(name) =>
-              void runAdmin(() => api.killPlayer(name), t.toastPlayerKilled(name))
-            }
-            onKickPlayer={(name) => {
-              const reason = window.prompt(t.promptKickReason(name), t.promptKickDefault)
-              if (reason !== null) {
-                void runAdmin(
-                  () => api.kickPlayer(name, reason || 'Admin kick'),
-                  t.toastPlayerKicked(name),
-                )
-              }
-            }}
-            onBanPlayer={handleBanPlayer}
-            onSelectPlayer={setSelectedPlayer}
-          />
         )}
 
         {activeTab === 'maps' && (
@@ -375,6 +383,9 @@ export default function App() {
             isSuperadmin={auth.role === 'superadmin'}
             currentUsername={auth.username ?? ''}
             humanPlayersOnline={status?.players.total_humans ?? 0}
+            mapList={status?.map_list ?? []}
+            currentMapIndex={status?.current_map_index ?? -1}
+            nextMapIndex={status?.next_map_index ?? -1}
             locale={locale}
             t={t}
             auditEntries={audit}

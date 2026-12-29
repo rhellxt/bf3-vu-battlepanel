@@ -29,7 +29,8 @@ from .collector import ServerCollector
 from .config import Settings, load_settings
 from .db import RankingStore, current_month_key
 from .event_listener import RconEventListener
-from .rcon import FrostbiteRconClient, RconError
+from .maps_catalog import GAMEMODE_LABELS, MAP_NAMES
+from .rcon import FrostbiteRconClient, RconError, parse_ban_list, parse_map_list
 from .startup_sync import sync_startup_vars
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -169,6 +170,23 @@ class ServerRestartRequest(BaseModel):
     confirm: bool = False
 
 
+class BanRemoveRequest(BaseModel):
+    id_type: Literal["name", "guid", "ip"]
+    id_value: str = Field(min_length=1, max_length=128)
+
+
+class MapListAddRequest(BaseModel):
+    map_id: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_]+$")
+    gamemode: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_]+$")
+    rounds: int = Field(default=1, ge=1, le=10)
+    index: int | None = Field(default=None, ge=0, le=500)
+
+
+class MapListMoveRequest(BaseModel):
+    from_index: int = Field(ge=0, le=500)
+    to_index: int = Field(ge=0, le=500)
+
+
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
     cfg = settings or load_settings()
     store = RankingStore(cfg.db_path)
@@ -278,6 +296,21 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         return {
             "events_connected": event_listener.connected,
             "entries": event_listener.get_killfeed(limit=limit),
+        }
+
+    @app.get("/api/live-feed")
+    def get_live_feed(kill_limit: int = 25, chat_limit: int = 30) -> dict[str, Any]:
+        return {
+            "events_connected": event_listener.connected,
+            "kills": event_listener.get_killfeed(limit=kill_limit),
+            "chat": event_listener.get_chatfeed(limit=chat_limit),
+        }
+
+    @app.get("/api/maps/catalog")
+    def get_maps_catalog() -> dict[str, Any]:
+        return {
+            "maps": [{"id": k, "name": v} for k, v in MAP_NAMES.items()],
+            "gamemodes": [{"id": k, "label": v} for k, v in GAMEMODE_LABELS.items()],
         }
 
     @app.get("/api/reports")
@@ -462,6 +495,81 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             pass
         dur_label = f"{body.duration_seconds}s" if body.duration_seconds > 0 else "perm"
         store.log_admin_action(admin, "player.ban", f"{body.player_name} ({dur_label}): {body.reason}")
+        collector.poll_once()
+        return {"ok": True}
+
+    @app.get("/api/admin/bans")
+    def admin_list_bans(_admin: str = Depends(require_admin)) -> dict[str, Any]:
+        resp = run_rcon_or_502("banList.list")
+        entries = parse_ban_list(resp)
+        return {"entries": entries}
+
+    @app.post("/api/admin/bans/remove")
+    def admin_remove_ban(body: BanRemoveRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        run_rcon_or_502("banList.remove", body.id_type, body.id_value)
+        try:
+            rcon.execute("banList.save")
+        except RconError:
+            pass
+        store.log_admin_action(admin, "ban.remove", f"{body.id_type}:{body.id_value}")
+        return {"ok": True}
+
+    @app.post("/api/admin/maplist/add")
+    def admin_maplist_add(body: MapListAddRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        cmd = ["mapList.add", body.map_id, body.gamemode, str(body.rounds)]
+        if body.index is not None:
+            cmd.append(str(body.index))
+        run_rcon_or_502(*cmd)
+        try:
+            rcon.execute("mapList.save")
+        except RconError:
+            pass
+        store.log_admin_action(
+            admin,
+            "maplist.add",
+            f"{body.map_id} {body.gamemode} x{body.rounds}"
+            + (f" @{body.index}" if body.index is not None else ""),
+        )
+        collector.poll_once()
+        return {"ok": True}
+
+    @app.post("/api/admin/maplist/remove")
+    def admin_maplist_remove(body: MapIndexRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        run_rcon_or_502("mapList.remove", str(body.index))
+        try:
+            rcon.execute("mapList.save")
+        except RconError:
+            pass
+        store.log_admin_action(admin, "maplist.remove", f"index={body.index}")
+        collector.poll_once()
+        return {"ok": True}
+
+    @app.post("/api/admin/maplist/move")
+    def admin_maplist_move(body: MapListMoveRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        if body.from_index == body.to_index:
+            return {"ok": True}
+        list_resp = run_rcon_or_502("mapList.list")
+        maps = parse_map_list(list_resp)
+        if body.from_index >= len(maps) or body.to_index >= len(maps):
+            raise HTTPException(status_code=400, detail="Map index out of bounds")
+        target = maps[body.from_index]
+        run_rcon_or_502("mapList.remove", str(body.from_index))
+        run_rcon_or_502(
+            "mapList.add",
+            target["map_id"],
+            target["gamemode"],
+            str(target["rounds"]),
+            str(body.to_index),
+        )
+        try:
+            rcon.execute("mapList.save")
+        except RconError:
+            pass
+        store.log_admin_action(
+            admin,
+            "maplist.move",
+            f"{target['map_id']} ({target['gamemode']}) {body.from_index} -> {body.to_index}",
+        )
         collector.poll_once()
         return {"ok": True}
 

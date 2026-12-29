@@ -194,6 +194,34 @@ def parse_map_list(words: list[str]) -> list[dict[str, Any]]:
     return entries
 
 
+def parse_ban_list(words: list[str]) -> list[dict[str, Any]]:
+    """Parse Frostbite 2 `banList.list` response (6 words per ban entry after OK)."""
+    if not words or words[0] != "OK":
+        raise RconError(f"Unexpected banList.list response: {words[:4]}")
+
+    entries: list[dict[str, Any]] = []
+    idx = 1
+    while idx + 5 < len(words):
+        id_type = words[idx]
+        id_value = words[idx + 1]
+        ban_type = words[idx + 2]
+        seconds_left = _to_int(words[idx + 3], 0)
+        rounds_left = _to_int(words[idx + 4], 0)
+        reason = words[idx + 5]
+        entries.append(
+            {
+                "id_type": id_type,
+                "id_value": id_value,
+                "ban_type": ban_type,
+                "seconds_left": seconds_left,
+                "rounds_left": rounds_left,
+                "reason": reason,
+            }
+        )
+        idx += 6
+    return entries
+
+
 @dataclass
 class FrostbiteRconClient:
     host: str

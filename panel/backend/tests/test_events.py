@@ -79,3 +79,52 @@ def test_kill_events_populate_profile_weapons_streaks_and_rivalries(tmp_path: Pa
     assert weapons_by_id["M16A4"]["bot_kills"] == 1
     assert weapons_by_id["Knife"]["kills"] == 1
     assert len(listener.get_killfeed()) == 4
+
+
+def test_chat_events_and_ban_list_parser(tmp_path: Path) -> None:
+    from app.rcon import parse_ban_list
+
+    cfg = _make_settings(tmp_path / "chat.db")
+    store = RankingStore(cfg.db_path)
+    listener = RconEventListener(cfg, store)
+
+    listener.handle_event_words(["player.onChat", "rhellxt", "GG galera!", "all"])
+    listener.handle_event_words(["player.onChat", "Alpha", "Defend B!", "team", "1"])
+    listener.handle_event_words(["player.onChat", "Server", "Welcome", "all"])
+
+    chat = listener.get_chatfeed(limit=10)
+    assert len(chat) == 3
+    assert chat[0]["speaker"] == "Server"
+    assert chat[0]["is_server"] is True
+    assert chat[1]["scope"] == "us"
+    assert chat[2]["message"] == "GG galera!"
+    assert chat[2]["scope"] == "all"
+
+    bans = parse_ban_list(
+        [
+            "OK",
+            "name",
+            "Cheater99",
+            "perm",
+            "0",
+            "0",
+            "Aimbot",
+            "guid",
+            "EA_ABCDEF",
+            "seconds",
+            "3600",
+            "0",
+            "Teamkilling",
+        ]
+    )
+    assert len(bans) == 2
+    assert bans[0] == {
+        "id_type": "name",
+        "id_value": "Cheater99",
+        "ban_type": "perm",
+        "seconds_left": 0,
+        "rounds_left": 0,
+        "reason": "Aimbot",
+    }
+    assert bans[1]["id_type"] == "guid"
+    assert bans[1]["seconds_left"] == 3600

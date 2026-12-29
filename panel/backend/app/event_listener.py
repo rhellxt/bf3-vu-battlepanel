@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from datetime import datetime, timezone
 import hashlib
 import logging
 import socket
@@ -49,6 +50,7 @@ class RconEventListener:
         self._pending_round_over: dict[str, Any] | None = None
         self._last_report_saved_at: float = 0.0
         self._killfeed: deque[dict[str, Any]] = deque(maxlen=40)
+        self._chatfeed: deque[dict[str, Any]] = deque(maxlen=60)
         self._connected = False
 
     def start(self) -> None:
@@ -67,6 +69,11 @@ class RconEventListener:
         safe = max(1, min(limit, 40))
         with self._lock:
             return list(self._killfeed)[:safe]
+
+    def get_chatfeed(self, limit: int = 30) -> list[dict[str, Any]]:
+        safe = max(1, min(limit, 60))
+        with self._lock:
+            return list(self._chatfeed)[:safe]
 
     @property
     def connected(self) -> bool:
@@ -253,6 +260,38 @@ class RconEventListener:
 
                 self._killfeed.appendleft(entry)
             return entry
+
+        if event_name == "player.onChat" and len(words) >= 3:
+            speaker = words[1].strip()
+            text = words[2].strip()
+            if not text:
+                return None
+            raw_target = words[3].strip().lower() if len(words) >= 4 else "all"
+            target_scope = "all"
+            if raw_target == "team" and len(words) >= 5:
+                team_str = words[4].strip()
+                target_scope = "us" if team_str == "1" else "ru" if team_str == "2" else "team"
+            elif raw_target == "squad":
+                target_scope = "squad"
+            elif raw_target == "player":
+                target_scope = "player"
+
+            speaker_is_bot = (
+                is_bot_player({"name": speaker, "guid": ""}, self._settings.bot_prefixes)
+                if speaker and speaker.lower() != "server"
+                else False
+            )
+            chat_entry = {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "speaker": speaker or "Server",
+                "message": text[:300],
+                "scope": target_scope,
+                "is_server": speaker.lower() == "server",
+                "is_bot": speaker_is_bot,
+            }
+            with self._lock:
+                self._chatfeed.appendleft(chat_entry)
+            return chat_entry
 
         return None
 

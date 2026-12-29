@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   Cpu,
   Gamepad2,
   KeyRound,
+  Map as MapIcon,
   Package,
   Power,
   RefreshCw,
@@ -18,16 +20,20 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from '../api'
 import type { Locale, Messages } from '../i18n'
-import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, UserRole } from '../types'
+import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, UserRole } from '../types'
+import { AdminBanManager, AdminMapListManager } from './AdminBanMapManager'
 import { AdminBar } from './AdminBar'
 
-type AdminSection = 'actions' | 'branding' | 'gameplay' | 'mods' | 'users' | 'password'
+type AdminSection = 'actions' | 'bans' | 'maplist' | 'branding' | 'gameplay' | 'mods' | 'users' | 'password'
 
 interface AdminSettingsPanelProps {
   busy: boolean
   isSuperadmin: boolean
   currentUsername: string
   humanPlayersOnline: number
+  mapList: MapEntry[]
+  currentMapIndex: number
+  nextMapIndex: number
   locale: Locale
   t: Messages
   auditEntries: AuditEntry[]
@@ -110,6 +116,9 @@ export function AdminSettingsPanel({
   isSuperadmin,
   currentUsername,
   humanPlayersOnline,
+  mapList,
+  currentMapIndex,
+  nextMapIndex,
   locale,
   t,
   auditEntries,
@@ -415,6 +424,16 @@ export function AdminSettingsPanel({
           : 'ACTIONS & AUDIT',
       icon: Terminal,
     },
+    {
+      id: 'bans',
+      label: 'BANLIST',
+      icon: Ban,
+    },
+    {
+      id: 'maplist',
+      label: 'MAPLIST',
+      icon: MapIcon,
+    },
     ...(isSuperadmin
       ? [
           { id: 'branding' as AdminSection, label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
@@ -488,7 +507,10 @@ export function AdminSettingsPanel({
                   : 'Live RCON only'}
             </span>
           )}
-          {section !== 'actions' && section !== 'password' && (
+          {section !== 'actions' &&
+            section !== 'password' &&
+            section !== 'bans' &&
+            section !== 'maplist' && (
             <button
               onClick={() => void (section === 'users' ? loadUsers() : loadSettings())}
               disabled={loading}
@@ -500,6 +522,28 @@ export function AdminSettingsPanel({
           )}
         </div>
       </div>
+
+      {/* SECTION: BanList Manager */}
+      {section === 'bans' && (
+        <AdminBanManager
+          locale={locale}
+          onNotify={onNotify}
+          onRefreshAudit={onRefreshAudit}
+        />
+      )}
+
+      {/* SECTION: MapList Rotation Editor */}
+      {section === 'maplist' && (
+        <AdminMapListManager
+          mapList={mapList}
+          currentMapIndex={currentMapIndex}
+          nextMapIndex={nextMapIndex}
+          locale={locale}
+          onNotify={onNotify}
+          onRefreshStatus={onRefreshStatus}
+          onRefreshAudit={onRefreshAudit}
+        />
+      )}
 
       {/* SECTION 1: Actions & Console */}
       {section === 'actions' && (
