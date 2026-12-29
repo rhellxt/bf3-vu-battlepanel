@@ -7,12 +7,12 @@ Venice Unleashed (VU) server stack, automation, and web admin panel.
 
 ```mermaid
 flowchart LR
-    Admin["Admin / Player Browser"] -->|HTTPS :8443| NPM["Nginx Proxy Manager"]
-    NPM -->|HTTP internal| Panel["BF3 Web Admin Panel\n(Auth + API + UI)"]
-    Panel -->|Frostbite RCON TCP :47200\n(internal only)| BF3["BF3 VU Dedicated Server\n(Pelican Wings / Wine 10)"]
-    Pelican["Pelican Panel\n(internal)"] -->|Wings API| BF3
-    Players["BF3 VU Clients"] -->|Game :25200 + Harmony :7948| BF3
-    Auto["Automation Scripts\n(Health / Backups / Alerts)"] -->|RCON & Docker inspect| BF3
+    Admin["Admin / Player Browser"] -->|"HTTPS :8443"| NPM["Nginx Proxy Manager"]
+    NPM -->|"HTTP internal"| Panel["BF3 Web Admin Panel<br/>(Auth + API + UI)"]
+    Panel -->|"Frostbite RCON TCP :47200<br/>(internal only)"| BF3["BF3 VU Dedicated Server<br/>(Pelican Wings / Wine 10)"]
+    Pelican["Pelican Panel<br/>(internal)"] -->|"Wings API"| BF3
+    Players["BF3 VU Clients"] -->|"Game :25200 + Harmony :7948"| BF3
+    Auto["Automation Scripts<br/>(Health / Backups / Alerts)"] -->|"RCON & Docker inspect"| BF3
 ```
 
 ## Components
