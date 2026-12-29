@@ -456,3 +456,53 @@ def test_map_mode_compatibility_and_shared_presets(tmp_path: Path, monkeypatch: 
     deleted = client.delete(f"/api/admin/maplist/presets/{preset_id}")
     assert deleted.status_code == 200
     assert client.get("/api/admin/maplist/presets").json()["presets"] == []
+
+
+def test_dynamic_spa_meta_and_open_graph_tags(tmp_path: Path, monkeypatch: Any) -> None:
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text(
+        "<!doctype html><html><head><title>BF3 VU BattlePanel</title></head><body></body></html>",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_og.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "og.db")
+    cfg = Settings(**{**cfg.__dict__, "static_dir": str(static_dir), "default_locale": "pt-BR", "server_title": "BF3 SOROCABA GAMERS"})
+    app = create_app(settings=cfg, start_collector=False)
+    store = RankingStore(cfg.db_path)
+    report_id = store.save_battle_report(
+        map_id="MP_001",
+        map_name="Grand Bazaar",
+        gamemode="ConquestSmall0",
+        gamemode_label="Conquest Small",
+        duration_seconds=720,
+        winning_team=2,
+        us_tickets=0,
+        ru_tickets=78,
+        human_count=1,
+        bot_count=30,
+        mvp_name="rhellxt",
+        mvp_score=6852,
+        telemetry_source="rcon+vu_mod",
+        report_payload={"players": {"us": [], "ru": [], "unassigned": []}, "highlights": {}, "top_weapons": []},
+    )
+
+    client = TestClient(app)
+
+    res_player = client.get("/players/rhellxt")
+    assert res_player.status_code == 200
+    assert "Dossiê de Combate: rhellxt — BF3 SOROCABA GAMERS" in res_player.text
+    assert 'property="og:title"' in res_player.text
+
+    res_report = client.get(f"/reports/{report_id}")
+    assert res_report.status_code == 200
+    assert f"Battle Report #{report_id}: Grand Bazaar (Conquest Small)" in res_report.text
+    assert "Vitória RU (0 × 78)" in res_report.text
+    assert "https://cdn.gametools.network/maps/bf3/MP_001.webp" in res_report.text
+
+    res_rank = client.get("/ranking")
+    assert res_rank.status_code == 200
+    assert "Ranking Mensal — BF3 SOROCABA GAMERS" in res_rank.text

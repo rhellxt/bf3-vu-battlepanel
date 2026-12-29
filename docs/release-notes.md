@@ -4,6 +4,11 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Dynamic Open Graph & Page Titles:** Injected route-aware `<title>` and Open Graph / Twitter
+  meta tags server-side in `serve_spa()` (plus matching client-side `document.title`) so shared
+  links in WhatsApp/Discord/Telegram render rich previews for Player Combat Dossiers
+  (`/players/:name`), Battle Reports (`/reports/:id`, including map artwork and score), and every
+  panel section.
 - **Richer Admin Audit Log:** Displayed the acting admin username, color-coded action category
   badges, and full date+time timestamps in the Admin Actions History panel, and enriched backend
   audit entries (`map.switch`, `map.next`, `round.restart`, `round.next`, `maplist.*`,

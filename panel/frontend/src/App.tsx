@@ -80,10 +80,34 @@ export default function App() {
     document.documentElement.lang = locale
     const title = status?.meta.title ?? 'BF3 VU Server'
     const tick = status?.meta.tickrate ? ` ${status.meta.tickrate}` : ''
+    const isPt = locale === 'pt-BR'
     if (selectedPlayer) {
-      document.title = `${selectedPlayer} — ${title}`
+      document.title = isPt
+        ? `Dossiê de Combate: ${selectedPlayer} — ${title}`
+        : `Combat Dossier: ${selectedPlayer} — ${title}`
     } else if (activeTab === 'reports' && selectedReportId !== null) {
       document.title = `Battle Report #${selectedReportId} — ${title}`
+    } else if (activeTab !== 'dashboard') {
+      const tabTitles: Record<Exclude<ActiveTab, 'dashboard'>, string> = isPt
+        ? {
+            scoreboard: 'Placar ao Vivo',
+            maps: 'Rotação de Mapas',
+            ranking: 'Ranking Mensal',
+            reports: 'Battle Reports',
+            rules: 'Regras & Info',
+            guide: 'Guia: Como Jogar',
+            admin: 'Painel Admin',
+          }
+        : {
+            scoreboard: 'Live Scoreboard',
+            maps: 'Map Rotation',
+            ranking: 'Monthly Ranking',
+            reports: 'Battle Reports',
+            rules: 'Rules & Info',
+            guide: 'How to Play',
+            admin: 'Admin Panel',
+          }
+      document.title = `${tabTitles[activeTab]} — ${title}`
     } else {
       document.title = `${title} — Venice Unleashed${tick}`
     }

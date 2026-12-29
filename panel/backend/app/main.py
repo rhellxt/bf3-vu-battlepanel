@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import html
 import json
 import logging
 import os
 import shlex
 from typing import Any, Literal
 import urllib.error
+from urllib.parse import unquote
 import urllib.request
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -1291,6 +1293,115 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
         index_html = os.path.join(static_dir, "index.html")
 
+        def _build_spa_meta(path: str) -> tuple[str, str, str]:
+            """Build dynamic (title, description, image_url) for HTML & Open Graph link previews."""
+            overrides = store.get_panel_settings()
+            site_title = str(overrides.get("title") or cfg.server_title or "BF3 VU BattlePanel").strip()
+            site_subtitle = str(overrides.get("subtitle") or cfg.server_subtitle or "").strip()
+            is_pt = cfg.default_locale.lower().startswith("pt")
+            clean = path.strip("/")
+            parts = [p for p in clean.split("/") if p]
+            snap = collector.get_snapshot()
+            server = snap.get("server") if isinstance(snap, dict) else None
+            server = server if isinstance(server, dict) else {}
+            map_id = str(server.get("map_id") or "")
+            map_name = str(server.get("map_name") or "")
+            mode_label = str(server.get("gamemode_label") or "")
+            default_img = f"https://cdn.gametools.network/maps/bf3/{map_id}.webp" if map_id else ""
+
+            if len(parts) >= 2 and parts[0].lower() == "players":
+                raw_name = unquote(parts[1]).strip()
+                profile = store.get_player_profile(raw_name)
+                pname = str(profile.get("player_name") or raw_name)
+                title = (
+                    f"Dossiê de Combate: {pname} — {site_title}"
+                    if is_pt
+                    else f"Combat Dossier: {pname} — {site_title}"
+                )
+                combat = profile.get("combat") or {}
+                monthly = profile.get("monthly")
+                bits: list[str] = []
+                if monthly:
+                    if is_pt:
+                        bits.append(f"Mês: {monthly['score']} pts · {monthly['kills']} abates · SPM {monthly['spm']}")
+                    else:
+                        bits.append(f"Month: {monthly['score']} pts · {monthly['kills']} kills · SPM {monthly['spm']}")
+                if combat.get("kills") or combat.get("deaths"):
+                    bits.append(f"PvP K/D {combat['kd']:.2f} ({combat['kills']}K/{combat['deaths']}D)")
+                if combat.get("bot_kills"):
+                    bits.append(
+                        f"+{combat['bot_kills']} bots"
+                    )
+                desc = " · ".join(bits) if bits else (
+                    f"Estatísticas, arsenal e histórico de combate de {pname} em {site_title}."
+                    if is_pt
+                    else f"Combat statistics, weapon arsenal, and match history for {pname} on {site_title}."
+                )
+                return title, desc, default_img
+
+            if len(parts) >= 2 and parts[0].lower() == "reports":
+                try:
+                    rid = int(parts[1])
+                except ValueError:
+                    rid = 0
+                report = store.get_battle_report(rid) if rid > 0 else None
+                if report:
+                    title = f"Battle Report #{rid}: {report['map_name']} ({report['gamemode_label']}) — {site_title}"
+                    if report["winning_team"] == 1:
+                        winner = "Vitória US" if is_pt else "US Victory"
+                    elif report["winning_team"] == 2:
+                        winner = "Vitória RU" if is_pt else "RU Victory"
+                    else:
+                        winner = "Empate" if is_pt else "Draw"
+                    mins = max(1, round(int(report["duration_seconds"]) / 60))
+                    mvp = f" · MVP: {report['mvp_name']} ({report['mvp_score']} pts)" if report["mvp_name"] else ""
+                    desc = f"{winner} ({report['us_tickets']} × {report['ru_tickets']}){mvp} · {mins}m"
+                    r_img = f"https://cdn.gametools.network/maps/bf3/{report['map_id']}.webp" if report["map_id"] else default_img
+                    return title, desc, r_img
+                return (
+                    f"Battle Report #{parts[1]} — {site_title}",
+                    "Relatório completo de partida." if is_pt else "Complete match battle report.",
+                    default_img,
+                )
+
+            section_map: dict[str, tuple[str, str]] = (
+                {
+                    "scoreboard": ("Placar ao Vivo", "Placar em tempo real, times US vs RU, kill feed e chat."),
+                    "maps": ("Rotação de Mapas", "Lista de mapas e modos ativos na rotação do servidor."),
+                    "map-rotation": ("Rotação de Mapas", "Lista de mapas e modos ativos na rotação do servidor."),
+                    "ranking": ("Ranking Mensal", "Classificação mensal, SPM, vitórias e Hall da Fama."),
+                    "reports": ("Battle Reports", "Histórico completo de partidas encerradas com placar e MVP."),
+                    "rules": ("Regras & Info", "Regras da comunidade, especificações e mods ativos do servidor."),
+                    "guide": ("Guia: Como Jogar", "Passo a passo para instalar o BF3 + Venice Unleashed e entrar."),
+                    "admin": ("Painel Admin", "Administração do servidor BF3 Venice Unleashed."),
+                }
+                if is_pt
+                else {
+                    "scoreboard": ("Live Scoreboard", "Live US vs RU scoreboard, kill feed, and in-game chat."),
+                    "maps": ("Map Rotation", "Active map and gamemode rotation on the server."),
+                    "map-rotation": ("Map Rotation", "Active map and gamemode rotation on the server."),
+                    "ranking": ("Monthly Ranking", "Monthly leaderboard, SPM, wins, and Hall of Fame."),
+                    "reports": ("Battle Reports", "Completed match reports with full scoreboards and MVP."),
+                    "rules": ("Rules & Info", "Community rules, server specs, and active VU mods."),
+                    "guide": ("How to Play Guide", "Step-by-step guide to install BF3 + Venice Unleashed and join."),
+                    "admin": ("Admin Panel", "BF3 Venice Unleashed server administration."),
+                }
+            )
+            if parts and parts[0].lower() in section_map:
+                sec_title, sec_desc = section_map[parts[0].lower()]
+                return f"{sec_title} — {site_title}", sec_desc, default_img
+
+            live_desc = site_subtitle or "Battlefield 3: Venice Unleashed"
+            if snap.get("online") and map_name:
+                humans = int((snap.get("players") or {}).get("total_humans", 0))
+                max_p = int(server.get("max_players", 32))
+                live_desc = (
+                    f"Online · {map_name} ({mode_label}) · {humans}/{max_p} jogadores"
+                    if is_pt
+                    else f"Online · {map_name} ({mode_label}) · {humans}/{max_p} players"
+                )
+            return f"{site_title} — Venice Unleashed", live_desc, default_img
+
         @app.get("/{full_path:path}")
         def serve_spa(full_path: str) -> Response:
             if full_path.startswith("api/"):
@@ -1299,7 +1410,34 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             if full_path and os.path.isfile(candidate):
                 return FileResponse(candidate)
             if os.path.isfile(index_html):
-                return FileResponse(index_html)
+                try:
+                    with open(index_html, "r", encoding="utf-8") as fh:
+                        raw_html = fh.read()
+                    page_title, page_desc, page_img = _build_spa_meta(full_path)
+                    esc_title = html.escape(page_title, quote=True)
+                    esc_desc = html.escape(page_desc, quote=True)
+                    meta_lines = [
+                        f"<title>{esc_title}</title>",
+                        f'<meta name="description" content="{esc_desc}" />',
+                        '<meta property="og:type" content="website" />',
+                        f'<meta property="og:title" content="{esc_title}" />',
+                        f'<meta property="og:description" content="{esc_desc}" />',
+                        '<meta name="twitter:card" content="summary_large_image" />',
+                        f'<meta name="twitter:title" content="{esc_title}" />',
+                        f'<meta name="twitter:description" content="{esc_desc}" />',
+                    ]
+                    if page_img:
+                        esc_img = html.escape(page_img, quote=True)
+                        meta_lines.append(f'<meta property="og:image" content="{esc_img}" />')
+                        meta_lines.append(f'<meta name="twitter:image" content="{esc_img}" />')
+                    injected = raw_html.replace(
+                        "<title>BF3 VU BattlePanel</title>",
+                        "\n    ".join(meta_lines),
+                        1,
+                    )
+                    return HTMLResponse(content=injected)
+                except OSError:
+                    return FileResponse(index_html)
             raise HTTPException(status_code=404, detail="Frontend bundle not found")
 
     return app
