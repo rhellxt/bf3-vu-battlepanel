@@ -4,6 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Fun-Bots Superadmin Control:** Added a superadmin-only `FUN-BOTS` admin tab and RCON endpoints
+  (`/api/admin/funbots`, `/api/admin/funbots/config`, `/api/admin/funbots/preset/{id}`,
+  `/api/admin/funbots/action`) with 1-click difficulty presets (`Easy`, `Medium`, `Hard`, `Insane`),
+  live spawn/kill/kick actions, fine-tuning for `SpawnMode`, `BotWeapon`, `BotKit`, aim/reaction,
+  and vehicle/objective toggles, `funbots.saveall` persistence, and live bot difficulty detection
+  in `/api/status`.
 - **Dashboard Layout & Mobile Responsiveness:** Moved Live Kill Feed & Chat exclusively to the
   Scoreboard tab, replaced the Dashboard's monthly ranking table with a clickable **Hall of Fame**
   summary card (opening Monthly Ranking on click and Player Combat Dossier when clicking a

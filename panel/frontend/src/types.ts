@@ -321,3 +321,9 @@ export interface MapsCatalogResponse {
   maps: { id: string; name: string }[]
   gamemodes: { id: string; label: string }[]
 }
+
+export interface FunBotsConfigResponse {
+  available: boolean
+  difficulty_label: string
+  config: Record<string, string>
+}

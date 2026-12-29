@@ -30,7 +30,13 @@ from .config import Settings, load_settings
 from .db import RankingStore, current_month_key
 from .event_listener import RconEventListener
 from .maps_catalog import GAMEMODE_LABELS, MAP_NAMES
-from .rcon import FrostbiteRconClient, RconError, parse_ban_list, parse_map_list
+from .rcon import (
+    FrostbiteRconClient,
+    RconError,
+    derive_bot_difficulty_label,
+    parse_ban_list,
+    parse_map_list,
+)
 from .startup_sync import sync_startup_vars
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -99,6 +105,82 @@ MODE_PRESETS: dict[str, tuple[str, str, int]] = {
     "tdm_metro": ("MP_Subway", "TeamDeathMatch0", 1),
     "cq_caspian": ("MP_007", "ConquestLarge0", 1),
     "ctf_riverside": ("XP5_001", "CaptureTheFlag0", 1),
+}
+
+FUNBOTS_CONFIG_KEYS: list[str] = [
+    "BotAimError",
+    "BotSniperAimError",
+    "BotSupportAimError",
+    "VehicleAimError",
+    "ReactionTime",
+    "BotRecoilControlBest",
+    "BotRecoilControlWorst",
+    "BotMaxHealth",
+    "AimForHead",
+    "AimForHeadSniper",
+    "SpawnMode",
+    "InitNumberOfBots",
+    "NewBotsPerNewPlayer",
+    "BotWeapon",
+    "BotKit",
+    "DefendObjectives",
+    "KeepOneSlotForPlayers",
+    "KeepVehicleSeatForPlayer",
+    "SpawnInMobileRespawnVehicles",
+    "ChopperDriversAttack",
+    "AABots",
+    "EnableParadrop",
+    "DamageFactorAssault",
+    "DamageFactorSniper",
+    "DamageFactorVehicles",
+]
+ALLOWED_FUNBOTS_VARS: set[str] = set(FUNBOTS_CONFIG_KEYS)
+
+FUNBOTS_DIFFICULTY_PRESETS: dict[str, dict[str, str]] = {
+    "easy": {
+        "BotAimError": "12.0",
+        "BotSniperAimError": "8.0",
+        "BotSupportAimError": "14.0",
+        "VehicleAimError": "8.0",
+        "ReactionTime": "0.5",
+        "BotRecoilControlBest": "0.4",
+        "BotRecoilControlWorst": "0.2",
+        "AimForHead": "false",
+        "AimForHeadSniper": "false",
+    },
+    "medium": {
+        "BotAimError": "6.0",
+        "BotSniperAimError": "3.0",
+        "BotSupportAimError": "8.0",
+        "VehicleAimError": "3.0",
+        "ReactionTime": "0.25",
+        "BotRecoilControlBest": "0.8",
+        "BotRecoilControlWorst": "0.5",
+        "AimForHead": "false",
+        "AimForHeadSniper": "false",
+    },
+    "hard": {
+        "BotAimError": "2.5",
+        "BotSniperAimError": "1.2",
+        "BotSupportAimError": "3.5",
+        "VehicleAimError": "1.5",
+        "ReactionTime": "0.12",
+        "BotRecoilControlBest": "0.95",
+        "BotRecoilControlWorst": "0.75",
+        "AimForHead": "false",
+        "AimForHeadSniper": "true",
+    },
+    "insane": {
+        "BotAimError": "0.5",
+        "BotSniperAimError": "0.3",
+        "BotSupportAimError": "1.0",
+        "VehicleAimError": "0.5",
+        "ReactionTime": "0.05",
+        "BotRecoilControlBest": "1.0",
+        "BotRecoilControlWorst": "0.9",
+        "AimForHead": "true",
+        "AimForHeadSniper": "true",
+    },
 }
 
 
@@ -185,6 +267,21 @@ class MapListAddRequest(BaseModel):
 class MapListMoveRequest(BaseModel):
     from_index: int = Field(ge=0, le=500)
     to_index: int = Field(ge=0, le=500)
+
+
+class FunBotsConfigRequest(BaseModel):
+    vars: dict[str, str] = Field(default_factory=dict)
+    save: bool = False
+
+
+class FunBotsPresetRequest(BaseModel):
+    save: bool = True
+
+
+class FunBotsActionRequest(BaseModel):
+    action: Literal["spawn", "kick_all", "kill_all", "save_all", "restore_defaults"]
+    amount: int = Field(default=2, ge=1, le=32)
+    team: Literal["Team1", "Team2"] = "Team1"
 
 
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
@@ -655,6 +752,116 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "mods": live_data["mods"],
             "server_name": (snap.get("server") or {}).get("server_name") or live_data["vars"].get("vars.serverName", ""),
         }
+
+    @app.get("/api/admin/funbots")
+    def admin_get_funbots(_admin: str = Depends(require_superadmin)) -> dict[str, Any]:
+        try:
+            config = rcon.fetch_funbots_config(FUNBOTS_CONFIG_KEYS)
+        except RconError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        available = bool(config)
+        return {
+            "available": available,
+            "difficulty_label": derive_bot_difficulty_label(config.get("BotAimError")),
+            "config": config,
+        }
+
+    @app.put("/api/admin/funbots/config")
+    def admin_update_funbots_config(
+        body: FunBotsConfigRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if not body.vars:
+            raise HTTPException(status_code=400, detail="No fun-bots variables provided")
+
+        commands: list[list[str]] = []
+        clean: dict[str, str] = {}
+        for key, value in body.vars.items():
+            if key not in ALLOWED_FUNBOTS_VARS:
+                raise HTTPException(status_code=400, detail=f"Fun-bots variable not allowed: {key}")
+            val_str = str(value).strip()
+            if len(val_str) > 32:
+                raise HTTPException(status_code=400, detail=f"Value too long for {key}")
+            commands.append([f"funbots.config.{key}", val_str])
+            clean[key] = val_str
+
+        if body.save:
+            commands.append(["funbots.saveall"])
+
+        try:
+            responses = rcon.execute_batch(commands)
+        except RconError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+        for cmd, resp in zip(commands, responses):
+            if not resp or resp[0] != "OK":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"RCON rejected {cmd[0]}: {' '.join(resp)}",
+                )
+
+        store.log_admin_action(
+            admin,
+            "funbots.config",
+            f"vars={sorted(clean.keys())} save={body.save}",
+        )
+        collector.poll_once()
+        return {"ok": True, "updated": clean, "saved": body.save}
+
+    @app.post("/api/admin/funbots/preset/{preset_id}")
+    def admin_apply_funbots_preset(
+        preset_id: str,
+        body: FunBotsPresetRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        preset = FUNBOTS_DIFFICULTY_PRESETS.get(preset_id.lower())
+        if preset is None:
+            raise HTTPException(status_code=404, detail=f"Unknown fun-bots preset: {preset_id}")
+
+        commands = [[f"funbots.config.{k}", v] for k, v in preset.items()]
+        if body.save:
+            commands.append(["funbots.saveall"])
+
+        try:
+            responses = rcon.execute_batch(commands)
+        except RconError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+        for cmd, resp in zip(commands, responses):
+            if not resp or resp[0] != "OK":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"RCON rejected {cmd[0]}: {' '.join(resp)}",
+                )
+
+        store.log_admin_action(admin, "funbots.preset", f"preset={preset_id} save={body.save}")
+        collector.poll_once()
+        return {"ok": True, "preset": preset_id, "saved": body.save}
+
+    @app.post("/api/admin/funbots/action")
+    def admin_funbots_action(
+        body: FunBotsActionRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if body.action == "spawn":
+            run_rcon_or_502("funbots.spawn", str(body.amount), body.team)
+            detail = f"spawn {body.amount} {body.team}"
+        elif body.action == "kick_all":
+            run_rcon_or_502("funbots.kickAll")
+            detail = "kickAll"
+        elif body.action == "kill_all":
+            run_rcon_or_502("funbots.killAll")
+            detail = "killAll"
+        elif body.action == "save_all":
+            run_rcon_or_502("funbots.saveall")
+            detail = "saveall"
+        else:
+            run_rcon_or_502("funbots.restore")
+            detail = "restore"
+
+        store.log_admin_action(admin, "funbots.action", detail)
+        collector.poll_once()
+        return {"ok": True, "action": body.action}
 
     @app.put("/api/admin/panel-settings")
     def admin_update_panel_settings(

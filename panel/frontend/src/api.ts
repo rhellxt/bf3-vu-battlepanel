@@ -6,6 +6,7 @@ import type {
   BanEntry,
   BattleReportDetail,
   BattleReportSummary,
+  FunBotsConfigResponse,
   LiveFeedResponse,
   MapsCatalogResponse,
   PlayerProfileResponse,
@@ -72,6 +73,31 @@ export const api = {
     request<{ ok: boolean }>('/api/admin/maplist/move', {
       method: 'POST',
       body: JSON.stringify({ from_index, to_index }),
+    }),
+  getFunBotsConfig: () => request<FunBotsConfigResponse>('/api/admin/funbots'),
+  updateFunBotsConfig: (vars: Record<string, string>, save = false) =>
+    request<{ ok: boolean; updated: Record<string, string>; saved: boolean }>(
+      '/api/admin/funbots/config',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ vars, save }),
+      },
+    ),
+  applyFunBotsPreset: (presetId: 'easy' | 'medium' | 'hard' | 'insane', save = true) =>
+    request<{ ok: boolean; preset: string; saved: boolean }>(
+      `/api/admin/funbots/preset/${encodeURIComponent(presetId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ save }),
+      },
+    ),
+  runFunBotsAction: (
+    action: 'spawn' | 'kick_all' | 'kill_all' | 'save_all' | 'restore_defaults',
+    opts?: { amount?: number; team?: 'Team1' | 'Team2' },
+  ) =>
+    request<{ ok: boolean; action: string }>('/api/admin/funbots/action', {
+      method: 'POST',
+      body: JSON.stringify({ action, ...(opts ?? {}) }),
     }),
   getMe: () => request<AuthState>('/api/auth/me'),
   login: (username: string, password: string) =>

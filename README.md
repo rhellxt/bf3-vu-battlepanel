@@ -40,7 +40,7 @@ external database dependencies.
 - **Role-Based Admin Mode (`superadmin` vs `admin`):**
   - HMAC-signed `HttpOnly` cookie sessions with login rate limiting and PBKDF2-SHA256 password hashing.
   - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell` (plus optional fullscreen **Big Yell** via `BetterIngameAdmin` RCON bridge), player move/kill/kick/ban, `BanList` unban manager, `MapList` rotation editor (add/remove/reorder), self-service password change, and audit log.
-  - **`superadmin`:** full access to Branding & Rules editor, 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, and an explicit BF3 Server Restart button (with online-player warning modal).
+  - **`superadmin`:** full access to **Fun-Bots live control** (1-click Easy/Medium/Hard/Insane presets, spawn/kill/kick, `SpawnMode`, `BotWeapon`, `BotKit`, `funbots.saveall`), Branding & Rules editor, 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, and an explicit BF3 Server Restart button (with online-player warning modal).
 
 ## Quick Start (Docker Compose)
 

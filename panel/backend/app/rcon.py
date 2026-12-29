@@ -289,6 +289,7 @@ class FrostbiteRconClient:
                 ["vu.FrequencyMode"],
                 ["vu.Fps"],
                 ["modList.ListRunning"],
+                ["funbots.config.BotAimError"],
             ],
             authenticate=True,
         )
@@ -301,6 +302,7 @@ class FrostbiteRconClient:
             freq_resp,
             fps_resp,
             mods_resp,
+            bot_aim_resp,
         ) = responses
 
         server_info = parse_server_info(info_resp)
@@ -336,8 +338,20 @@ class FrostbiteRconClient:
                 "tickrate_live": tickrate_live,
                 "fps": fps_val,
                 "running_mods": running_mods,
+                "bot_difficulty_live": derive_bot_difficulty_label(parse_funbots_var(bot_aim_resp)),
             },
         }
+
+    def fetch_funbots_config(self, keys: list[str]) -> dict[str, str]:
+        """Fetch live fun-bots config values in a single RCON session."""
+        commands = [[f"funbots.config.{k}"] for k in keys]
+        responses = self._run_session(commands, authenticate=True)
+        result: dict[str, str] = {}
+        for key, resp in zip(keys, responses):
+            val = parse_funbots_var(resp)
+            if val is not None:
+                result[key] = val
+        return result
 
     def fetch_admin_config(self) -> dict[str, Any]:
         """Fetch live Frostbite vars, VU vars, and mod lists in a single RCON session."""
@@ -409,3 +423,31 @@ def _frequency_to_tickrate(freq_mode: str) -> str:
     if low == "high120":
         return "120Hz"
     return ""
+
+
+def parse_funbots_var(words: list[str]) -> str | None:
+    """Parse fun-bots RCON getter response: `['OK', 'value of var <Name> is <Val>']`."""
+    if not words or words[0] != "OK" or len(words) < 2:
+        return None
+    raw = words[1].strip()
+    marker = " is "
+    if marker in raw:
+        return raw.rsplit(marker, 1)[1].strip()
+    return raw or None
+
+
+def derive_bot_difficulty_label(aim_error_str: str | None) -> str:
+    """Map fun-bots `BotAimError` (milliradians) to a human-readable difficulty tier."""
+    if aim_error_str is None:
+        return ""
+    try:
+        err = float(aim_error_str)
+    except ValueError:
+        return ""
+    if err <= 1.5:
+        return "Insane"
+    if err <= 4.0:
+        return "Hard"
+    if err <= 8.0:
+        return "Medium"
+    return "Easy"

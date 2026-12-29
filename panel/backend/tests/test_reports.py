@@ -305,3 +305,36 @@ def test_monthly_ranking_history_and_champions(tmp_path: Path, monkeypatch: Any)
     assert oct_body["month"] == "2025-10"
     assert oct_body["entries"][0]["name"] == "Alpha"
     assert oct_body["entries"][1]["name"] == "Bravo"
+
+
+def test_funbots_endpoints_require_superadmin(tmp_path: Path, monkeypatch: Any) -> None:
+    from app.auth import SESSION_COOKIE_NAME, create_session_token
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_fb.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "fb_rbac.db")
+    app = create_app(settings=cfg, start_collector=False)
+    client = TestClient(app)
+
+    # Unauthenticated -> 401
+    assert client.get("/api/admin/funbots").status_code == 401
+
+    # Normal admin -> 403 Forbidden
+    admin_token = create_session_token("mod1", cfg.session_secret, 3600, role="admin")
+    client.cookies.set(SESSION_COOKIE_NAME, admin_token)
+    assert client.get("/api/admin/funbots").status_code == 403
+    assert client.post("/api/admin/funbots/preset/hard", json={"save": False}).status_code == 403
+    assert client.post("/api/admin/funbots/action", json={"action": "kill_all"}).status_code == 403
+
+
+def test_funbots_var_parsing_and_difficulty_label() -> None:
+    from app.rcon import derive_bot_difficulty_label, parse_funbots_var
+
+    assert parse_funbots_var(["OK", "value of var BotAimError is 10.0"]) == "10.0"
+    assert parse_funbots_var(["UnknownCommand"]) is None
+    assert derive_bot_difficulty_label("12.0") == "Easy"
+    assert derive_bot_difficulty_label("6.0") == "Medium"
+    assert derive_bot_difficulty_label("2.5") == "Hard"
+    assert derive_bot_difficulty_label("0.5") == "Insane"
+    assert derive_bot_difficulty_label(None) == ""

@@ -78,7 +78,7 @@ class ServerCollector:
             "ranking_note": str(overrides.get("ranking_note") or ""),
             "footer_text": str(overrides.get("footer_text") or self._settings.footer_text),
             "default_locale": self._settings.default_locale,
-            "bot_difficulty": self._settings.bot_difficulty,
+            "bot_difficulty": (vu or {}).get("bot_difficulty_live") or self._settings.bot_difficulty,
             "fps": (vu or {}).get("fps"),
             "frequency_mode": (vu or {}).get("frequency_mode") or "",
         }

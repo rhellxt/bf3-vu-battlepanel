@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Ban,
+  Bot,
   CheckCircle2,
   Cpu,
   Gamepad2,
@@ -23,8 +24,18 @@ import type { Locale, Messages } from '../i18n'
 import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, UserRole } from '../types'
 import { AdminBanManager, AdminMapListManager } from './AdminBanMapManager'
 import { AdminBar } from './AdminBar'
+import { AdminFunBotsManager } from './AdminFunBotsManager'
 
-type AdminSection = 'actions' | 'bans' | 'maplist' | 'branding' | 'gameplay' | 'mods' | 'users' | 'password'
+type AdminSection =
+  | 'actions'
+  | 'bans'
+  | 'maplist'
+  | 'funbots'
+  | 'branding'
+  | 'gameplay'
+  | 'mods'
+  | 'users'
+  | 'password'
 
 interface AdminSettingsPanelProps {
   busy: boolean
@@ -436,6 +447,7 @@ export function AdminSettingsPanel({
     },
     ...(isSuperadmin
       ? [
+          { id: 'funbots' as AdminSection, label: 'FUN-BOTS', icon: Bot },
           { id: 'branding' as AdminSection, label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
           { id: 'gameplay' as AdminSection, label: isPt ? 'GAMEPLAY & PRESETS' : 'GAMEPLAY & PRESETS', icon: Gamepad2 },
           { id: 'mods' as AdminSection, label: isPt ? 'MODS & SPECS' : 'MODS & SPECS', icon: Package },
@@ -510,7 +522,8 @@ export function AdminSettingsPanel({
           {section !== 'actions' &&
             section !== 'password' &&
             section !== 'bans' &&
-            section !== 'maplist' && (
+            section !== 'maplist' &&
+            section !== 'funbots' && (
             <button
               onClick={() => void (section === 'users' ? loadUsers() : loadSettings())}
               disabled={loading}
@@ -538,6 +551,16 @@ export function AdminSettingsPanel({
           mapList={mapList}
           currentMapIndex={currentMapIndex}
           nextMapIndex={nextMapIndex}
+          locale={locale}
+          onNotify={onNotify}
+          onRefreshStatus={onRefreshStatus}
+          onRefreshAudit={onRefreshAudit}
+        />
+      )}
+
+      {/* SECTION: Fun-Bots Superadmin Control */}
+      {section === 'funbots' && isSuperadmin && (
+        <AdminFunBotsManager
           locale={locale}
           onNotify={onNotify}
           onRefreshStatus={onRefreshStatus}
