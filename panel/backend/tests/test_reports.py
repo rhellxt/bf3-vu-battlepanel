@@ -233,6 +233,59 @@ def test_bot_only_round_is_not_saved(tmp_path: Path) -> None:
     assert store.list_battle_reports(limit=10) == []
 
 
+def test_warmup_or_zero_activity_round_is_not_saved(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports_warmup.db")
+    store = RankingStore(cfg.db_path)
+    listener = RconEventListener(cfg, store, snapshot_provider=_sample_snapshot)
+
+    # Human joined an idle server that triggered an initial map restart (all stats 0)
+    listener.handle_event_words(["server.onRoundOver", "0"])
+    listener.handle_event_words(
+        [
+            "server.onRoundOverPlayers",
+            "6",
+            "name",
+            "guid",
+            "teamId",
+            "kills",
+            "deaths",
+            "score",
+            "1",
+            "rhellxt",
+            "EA_111",
+            "1",
+            "0",
+            "0",
+            "0",
+        ]
+    )
+    assert store.list_battle_reports(limit=10) == []
+
+
+def test_duplicate_round_over_within_window_is_deduplicated(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports_dedupe.db")
+    store = RankingStore(cfg.db_path)
+    listener = RconEventListener(cfg, store, snapshot_provider=_sample_snapshot)
+
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Weapons/M16A4/M16A4", "true"])
+
+    # First server.onRoundOver saves the report with weapon telemetry
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "185", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    # Second server.onRoundOver for the same map/mode seconds later must be ignored
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "185", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    reports = store.list_battle_reports(limit=10)
+    assert len(reports) == 1
+    detail = store.get_battle_report(reports[0]["id"])
+    assert detail is not None
+    assert len(detail["top_weapons"]) == 1
+
+
 def test_reports_api_endpoints(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setenv("DB_PATH", str(tmp_path / "default.db"))
     from app.main import create_app

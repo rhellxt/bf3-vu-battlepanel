@@ -69,8 +69,14 @@ def build_and_save_battle_report(
     round_kill_stats: dict[str, dict[str, Any]] | None = None,
     round_weapons: dict[str, dict[str, Any]] | None = None,
     vu_telemetry: dict[str, dict[str, Any]] | None = None,
+    dedupe_window_seconds: int = 90,
 ) -> int | None:
-    """Assemble and persist a Battle Report. Returns None if no human players participated."""
+    """Assemble and persist a Battle Report.
+
+    Returns None if no human players participated, if no human had any score/combat
+    activity (e.g. warmup or initial map restart when joining an empty server), or if
+    a report for the same map/mode was already persisted within `dedupe_window_seconds`.
+    """
     if not human_players:
         return None
 
@@ -126,6 +132,33 @@ def build_and_save_battle_report(
         )
 
     if not enriched:
+        return None
+
+    has_human_activity = any(
+        p["score"] > 0 or p["kills"] > 0 or p["deaths"] > 0 or p["revives"] > 0
+        for p in enriched
+    )
+    if not has_human_activity:
+        logger.info(
+            "Skipping Battle Report for %s / %s: no human score or combat activity (warmup/restart)",
+            map_id or "Unknown",
+            gamemode or "Unknown",
+        )
+        return None
+
+    resolved_map_id = map_id or "Unknown"
+    resolved_gamemode = gamemode or "Unknown"
+    if store.has_recent_battle_report(
+        resolved_map_id,
+        resolved_gamemode,
+        within_seconds=dedupe_window_seconds,
+    ):
+        logger.info(
+            "Skipping duplicate Battle Report for %s / %s (already saved within %ds)",
+            resolved_map_id,
+            resolved_gamemode,
+            dedupe_window_seconds,
+        )
         return None
 
     us_players = sorted(
@@ -218,9 +251,9 @@ def build_and_save_battle_report(
 
     telemetry_source = "rcon+vu_mod" if has_vu_mod else "rcon"
     return store.save_battle_report(
-        map_id=map_id or "Unknown",
+        map_id=resolved_map_id,
         map_name=map_display_name(map_id) if map_id else "Unknown",
-        gamemode=gamemode or "Unknown",
+        gamemode=resolved_gamemode,
         gamemode_label=gamemode_display_name(gamemode) if gamemode else "Unknown",
         duration_seconds=duration_seconds,
         winning_team=resolved_winner,

@@ -5,11 +5,14 @@ from __future__ import annotations
 import socket
 
 from app.rcon import (
+    FROM_SERVER_BIT,
+    IS_RESPONSE_BIT,
     decode_packet,
     encode_packet,
     parse_map_list,
     parse_players,
     parse_server_info,
+    read_response_packet,
 )
 
 
@@ -117,3 +120,32 @@ def test_parse_map_list() -> None:
     assert maps[1]["map_name"] == "Operation Metro"
     assert maps[1]["gamemode_label"] == "TDM"
     assert maps[1]["rounds"] == 2
+
+
+def test_read_response_packet_skips_interleaved_server_events() -> None:
+    s1, s2 = socket.socketpair()
+    try:
+        # Server sends an interleaved player.onKill event before answering seq=5
+        s1.sendall(
+            encode_packet(
+                ["player.onKill", "BOT_Mason", "BOT_TriutLunacy", "Weapons/AK74M/AK74", "false"],
+                sequence=99,
+                is_response=False,
+                from_server=True,
+            )
+        )
+        # Stale response for an earlier sequence (seq=4) should also be skipped
+        s1.sendall(encode_packet(["OK", "BF3", "21102"], sequence=4, is_response=True))
+        # Actual response for seq=5
+        s1.sendall(encode_packet(["OK", "expected-payload"], sequence=5, is_response=True))
+
+        resp = read_response_packet(s2, expected_seq=5)
+        assert resp == ["OK", "expected-payload"]
+
+        # Verify the client acknowledged the server-initiated event with OK
+        ack_seq, ack_words = decode_packet(s1)
+        assert ack_words == ["OK"]
+        assert ack_seq == (99 | FROM_SERVER_BIT | IS_RESPONSE_BIT)
+    finally:
+        s1.close()
+        s2.close()

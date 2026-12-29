@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **RCON Stability & Battle Reports Reliability:** Fixed Frostbite 2 RCON request/response
+  framing (`read_response_packet` in `rcon.py` and `event_listener.py`) to acknowledge and skip
+  interleaved server-initiated events (`FROM_SERVER_BIT`, e.g., `player.onKill`) and verify
+  sequence numbers, preventing false "Server Offline" flickers during active matches; added
+  single-retry and transient-failure tolerance to `ServerCollector.poll_once()`. Filtered out
+  zero-activity warmup/initial-restart Battle Reports and added 90-second deduplication +
+  event-listener coordination to eliminate duplicate Battle Reports.
 - **MapList Compatibility Filtering & Shared Presets:** Added the full BF3/VU map-to-gamemode
   compatibility matrix (`maps_catalog.py`), bidirectional Map ↔ Mode filtering in the Admin
   MapList editor (with backend validation against invalid combinations), and shared SQLite-backed

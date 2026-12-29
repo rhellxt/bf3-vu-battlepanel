@@ -11,11 +11,21 @@ from typing import Any
 from .maps_catalog import gamemode_display_name, map_display_name, squad_display_name
 
 
+FROM_SERVER_BIT = 0x80000000
+IS_RESPONSE_BIT = 0x40000000
+SEQUENCE_MASK = 0x3FFFFFFF
+
+
 class RconError(Exception):
     """Raised when RCON transport, authentication, or command execution fails."""
 
 
-def encode_packet(words: list[str], sequence: int = 1, is_response: bool = False) -> bytes:
+def encode_packet(
+    words: list[str],
+    sequence: int = 1,
+    is_response: bool = False,
+    from_server: bool = False,
+) -> bytes:
     """Encode a Frostbite 2 RCON packet."""
     body = bytearray()
     for word in words:
@@ -23,9 +33,11 @@ def encode_packet(words: list[str], sequence: int = 1, is_response: bool = False
         body.extend(struct.pack("<I", len(encoded)))
         body.extend(encoded)
         body.append(0)
-    header_seq = sequence & 0x3FFFFFFF
+    header_seq = sequence & SEQUENCE_MASK
+    if from_server:
+        header_seq |= FROM_SERVER_BIT
     if is_response:
-        header_seq |= 0x80000000
+        header_seq |= IS_RESPONSE_BIT
     total_size = 12 + len(body)
     return struct.pack("<III", header_seq, total_size, len(words)) + bytes(body)
 
@@ -59,6 +71,38 @@ def decode_packet(sock: socket.socket) -> tuple[int, list[str]]:
         words.append(payload[pos : pos + word_len].decode("utf-8", errors="replace"))
         pos += word_len + 1
     return seq, words
+
+
+def read_response_packet(
+    sock: socket.socket,
+    expected_seq: int,
+    max_skipped: int = 128,
+) -> list[str]:
+    """Read packets until the Frostbite response matching `expected_seq` arrives.
+
+    Venice Unleashed may emit server-initiated event packets (FROM_SERVER_BIT set, e.g.
+    `player.onKill`) on any open RCON socket when `admin.eventsEnabled true` is active.
+    Those packets are acknowledged and skipped so request/response framing stays in sync.
+    """
+    target_seq = expected_seq & SEQUENCE_MASK
+    for _ in range(max_skipped):
+        raw_seq, words = decode_packet(sock)
+        if raw_seq & FROM_SERVER_BIT:
+            if not (raw_seq & IS_RESPONSE_BIT):
+                try:
+                    ack = encode_packet(
+                        ["OK"],
+                        sequence=raw_seq & SEQUENCE_MASK,
+                        is_response=True,
+                        from_server=True,
+                    )
+                    sock.sendall(ack)
+                except OSError:
+                    pass
+            continue
+        if (raw_seq & SEQUENCE_MASK) == target_seq:
+            return words
+    raise RconError(f"Timed out waiting for RCON response sequence {target_seq}")
 
 
 def _to_int(value: str, default: int = 0) -> int:
@@ -240,10 +284,10 @@ class FrostbiteRconClient:
 
         def send(words: list[str]) -> list[str]:
             nonlocal seq
-            sock.sendall(encode_packet(words, sequence=seq))
+            sent_seq = seq
+            sock.sendall(encode_packet(words, sequence=sent_seq))
             seq += 1
-            _, response = decode_packet(sock)
-            return response
+            return read_response_packet(sock, sent_seq)
 
         try:
             if authenticate:

@@ -15,12 +15,19 @@ from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemet
 from .collector import is_bot_player
 from .config import Settings
 from .db import RankingStore
-from .rcon import FrostbiteRconClient, RconError, decode_packet, encode_packet, parse_players
+from .rcon import (
+    FROM_SERVER_BIT,
+    IS_RESPONSE_BIT,
+    SEQUENCE_MASK,
+    FrostbiteRconClient,
+    RconError,
+    decode_packet,
+    encode_packet,
+    parse_players,
+    read_response_packet,
+)
 
 logger = logging.getLogger("bf3panel.events")
-
-FROM_SERVER_BIT = 0x80000000
-IS_RESPONSE_BIT = 0x40000000
 
 
 class RconEventListener:
@@ -83,6 +90,11 @@ class RconEventListener:
     def last_report_saved_at(self) -> float:
         with self._lock:
             return self._last_report_saved_at
+
+    @property
+    def has_pending_round_over(self) -> bool:
+        with self._lock:
+            return self._pending_round_over is not None
 
     def flush_pending_round_over(self, force: bool = False) -> int | None:
         """Finalize any pending round-over battle report if players arrived or timeout elapsed."""
@@ -320,10 +332,10 @@ class RconEventListener:
 
         def send_cmd(words: list[str]) -> list[str]:
             nonlocal seq
-            sock.sendall(encode_packet(words, sequence=seq))
+            sent_seq = seq
+            sock.sendall(encode_packet(words, sequence=sent_seq))
             seq += 1
-            _, resp = decode_packet(sock)
-            return resp
+            return read_response_packet(sock, sent_seq)
 
         try:
             salt_resp = send_cmd(["login.hashed"])
@@ -361,8 +373,12 @@ class RconEventListener:
 
                 if is_from_server and not is_response:
                     # Acknowledge server-initiated Frostbite event packet
-                    ack_seq = (raw_seq & 0x3FFFFFFF) | FROM_SERVER_BIT | IS_RESPONSE_BIT
-                    ack_pkt = _encode_raw_packet(["OK"], header_seq=ack_seq)
+                    ack_pkt = encode_packet(
+                        ["OK"],
+                        sequence=raw_seq & SEQUENCE_MASK,
+                        is_response=True,
+                        from_server=True,
+                    )
                     sock.sendall(ack_pkt)
                     self.handle_event_words(words)
         finally:
@@ -371,16 +387,3 @@ class RconEventListener:
                 sock.close()
             except OSError:
                 pass
-
-
-def _encode_raw_packet(words: list[str], header_seq: int) -> bytes:
-    import struct
-
-    body = bytearray()
-    for word in words:
-        encoded = word.encode("utf-8")
-        body.extend(struct.pack("<I", len(encoded)))
-        body.extend(encoded)
-        body.append(0)
-    total_size = 12 + len(body)
-    return struct.pack("<III", header_seq, total_size, len(words)) + bytes(body)

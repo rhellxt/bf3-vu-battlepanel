@@ -55,10 +55,15 @@ class ServerCollector:
         self._prev_team_scores: tuple[int, int] = (0, 0)
         self._prev_round_snapshot: dict[str, Any] | None = None
         self._last_report_time_provider: Callable[[], float] | None = None
+        self._pending_round_provider: Callable[[], bool] | None = None
+        self._consecutive_poll_failures: int = 0
         self._last_rank_flush: float = time.monotonic()
 
     def set_last_report_time_provider(self, provider: Callable[[], float]) -> None:
         self._last_report_time_provider = provider
+
+    def set_pending_round_provider(self, provider: Callable[[], bool]) -> None:
+        self._pending_round_provider = provider
 
     def _meta(self, vu: dict[str, Any] | None = None) -> dict[str, Any]:
         overrides = self._store.get_panel_settings()
@@ -119,15 +124,34 @@ class ServerCollector:
 
     def poll_once(self) -> dict[str, Any]:
         t0 = time.perf_counter()
-        try:
-            raw = self._rcon.fetch_snapshot()
-        except RconError as exc:
-            logger.warning("RCON poll failed: %s", exc)
-            snap = self._offline_snapshot(str(exc))
-            with self._lock:
-                self._snapshot = snap
-            return snap
+        raw: dict[str, Any] | None = None
+        last_exc: RconError | None = None
+        for attempt in range(2):
+            try:
+                raw = self._rcon.fetch_snapshot()
+                last_exc = None
+                break
+            except RconError as exc:
+                last_exc = exc
+                if attempt == 0:
+                    time.sleep(0.25)
 
+        if last_exc is not None or raw is None:
+            self._consecutive_poll_failures += 1
+            logger.warning(
+                "RCON poll failed (consecutive=%d): %s",
+                self._consecutive_poll_failures,
+                last_exc,
+            )
+            with self._lock:
+                # Keep the last online snapshot across a single transient failure to avoid UI flicker
+                if self._snapshot.get("online") and self._consecutive_poll_failures < 2:
+                    return dict(self._snapshot)
+                snap = self._offline_snapshot(str(last_exc))
+                self._snapshot = snap
+                return snap
+
+        self._consecutive_poll_failures = 0
         rcon_ms = round((time.perf_counter() - t0) * 1000)
         return self.process_raw_snapshot(raw, rcon_ms=rcon_ms)
 
@@ -215,12 +239,14 @@ class ServerCollector:
                 elif prev_ru > prev_us:
                     winning_team = 2
 
-                # Fallback Battle Report if the event listener didn't already save this round
+                # Fallback Battle Report if the event listener didn't already save or queue this round
                 last_saved = self._last_report_time_provider() if self._last_report_time_provider else 0.0
+                event_pending = self._pending_round_provider() if self._pending_round_provider else False
                 if (
                     self._prev_round_snapshot is not None
                     and prev_time >= 30
-                    and (now - last_saved) > 30.0
+                    and not event_pending
+                    and (now - last_saved) > 90.0
                     and self._prev_round_snapshot.get("humans")
                 ):
                     vu_telemetry = fetch_vu_round_telemetry(self._rcon, mode="last")

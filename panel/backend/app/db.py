@@ -669,6 +669,37 @@ class RankingStore:
                 )
             return report_id
 
+    def has_recent_battle_report(
+        self,
+        map_id: str,
+        gamemode: str,
+        within_seconds: int = 90,
+    ) -> bool:
+        """Return True if a battle report for the same map and mode was saved recently."""
+        if within_seconds <= 0:
+            return False
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT created_at, map_id, gamemode
+                FROM battle_reports
+                ORDER BY id DESC
+                LIMIT 1
+                """
+            ).fetchone()
+        if row is None:
+            return False
+        if str(row["map_id"]) != map_id or str(row["gamemode"]) != gamemode:
+            return False
+        try:
+            created = datetime.fromisoformat(str(row["created_at"]))
+        except ValueError:
+            return False
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        elapsed = (datetime.now(timezone.utc) - created).total_seconds()
+        return 0 <= elapsed < within_seconds
+
     def list_battle_reports(self, limit: int = 20) -> list[dict[str, Any]]:
         safe = max(1, min(limit, 100))
         with self._lock, self._connect() as conn:

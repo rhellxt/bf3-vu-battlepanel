@@ -324,6 +324,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         snapshot_provider=collector.get_snapshot,
     )
     collector.set_last_report_time_provider(lambda: event_listener.last_report_saved_at)
+    collector.set_pending_round_provider(lambda: event_listener.has_pending_round_over)
     limiter = LoginRateLimiter()
 
     @asynccontextmanager
