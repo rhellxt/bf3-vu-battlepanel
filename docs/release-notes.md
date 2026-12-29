@@ -1,6 +1,6 @@
 # Release Notes
 
-Timeline of changes for `bf3server`.
+Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 

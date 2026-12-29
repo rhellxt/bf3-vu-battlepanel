@@ -1,8 +1,8 @@
-# BF3 Venice Unleashed — Tactical HUD Admin & Status Panel
+# BF3 VU BattlePanel
 
 A lightweight, self-hosted, **whitelabel** web status dashboard and Frostbite 2 RCON admin panel
-for **Battlefield 3: Venice Unleashed (VU)** dedicated servers (works great alongside
-[Pelican Panel](https://pelican.dev/), Pterodactyl, Docker/Wine, or standalone Windows/Linux hosts).
+for **Battlefield 3: Venice Unleashed (VU)** dedicated servers, built as a companion to
+[Pelican Panel](https://pelican.dev/).
 
 Packaged as a **single Docker container** (FastAPI + SQLite + React/Vite/Tailwind) with zero
 external database dependencies.
@@ -33,8 +33,8 @@ external database dependencies.
 1. Clone the repository and enter `panel/`:
 
    ```bash
-   git clone https://github.com/<your-user>/bf3server.git
-   cd bf3server/panel
+   git clone https://github.com/rhellxt/bf3-vu-battlepanel.git
+   cd bf3-vu-battlepanel/panel
    ```
 
 2. Copy `.env.example` to `.env` and fill in your RCON and branding settings:
