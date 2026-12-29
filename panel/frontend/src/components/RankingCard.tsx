@@ -51,15 +51,15 @@ export function RankingCard({
         </p>
 
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full border-collapse text-left text-[11px]">
             <thead>
               <tr className="border-b border-[#1c3144] font-display text-[10px] tracking-wider text-slate-400 uppercase">
-                <th className="py-1.5 pl-2 pr-1">#</th>
-                <th className="px-2 py-1.5">{t.colPlayer}</th>
-                <th className="px-2 py-1.5 text-right">{t.colRankScore}</th>
-                <th className="px-2 py-1.5 text-right">{t.colRankKD}</th>
-                <th className="px-2 py-1.5 text-right">{t.colRankSPM}</th>
-                <th className="py-1.5 pl-2 pr-2 text-right">{t.colRankWins}</th>
+                <th className="whitespace-nowrap py-1.5 pl-2 pr-1">#</th>
+                <th className="px-1.5 py-1.5">{t.colPlayer}</th>
+                <th className="whitespace-nowrap px-1.5 py-1.5 text-right">{t.colRankScore}</th>
+                <th className="whitespace-nowrap px-1.5 py-1.5 text-right">{t.colRankKD}</th>
+                <th className="whitespace-nowrap px-1.5 py-1.5 text-right">{t.colRankSPM}</th>
+                <th className="whitespace-nowrap py-1.5 pl-1.5 pr-2 text-right">{t.colRankWins}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#142535]/70">
@@ -91,24 +91,29 @@ export function RankingCard({
 
                   return (
                     <tr key={`${row.rank}-${row.name}`} className={`transition ${podiumBg}`}>
-                      <td className={`py-2 pl-2 pr-1 font-mono ${rankColor}`}>#{row.rank}</td>
-                      <td className="px-2 py-2 font-semibold text-slate-100">
+                      <td className={`whitespace-nowrap py-2 pl-2 pr-1 font-mono ${rankColor}`}>
+                        #{row.rank}
+                      </td>
+                      <td className="max-w-[140px] px-1.5 py-2 font-semibold text-slate-100">
                         <button
                           type="button"
+                          title={row.name}
                           onClick={() => onSelectPlayer(row.name)}
-                          className="text-left transition hover:text-cyan-300 hover:underline"
+                          className="block max-w-full truncate text-left transition hover:text-cyan-300 hover:underline"
                         >
                           {row.name}
                         </button>
                       </td>
-                      <td className="px-2 py-2 text-right font-mono font-semibold text-white">
+                      <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono font-semibold tabular-nums text-white">
                         {row.score.toLocaleString(locale)}
                       </td>
-                      <td className="px-2 py-2 text-right font-mono text-slate-300">
-                        {row.kills} / {row.deaths}
+                      <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono tabular-nums text-slate-300">
+                        {row.kills}/{row.deaths}
                       </td>
-                      <td className="px-2 py-2 text-right font-mono text-slate-300">{row.spm}</td>
-                      <td className="py-2 pl-2 pr-2 text-right font-mono text-slate-200">
+                      <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono tabular-nums text-slate-300">
+                        {row.spm}
+                      </td>
+                      <td className="whitespace-nowrap py-2 pl-1.5 pr-2 text-right font-mono tabular-nums text-slate-200">
                         {row.wins}
                       </td>
                     </tr>

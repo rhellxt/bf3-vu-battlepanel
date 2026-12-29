@@ -1,4 +1,5 @@
 import { Globe, Lock, LogOut, ShieldCheck } from 'lucide-react'
+import { BattlePanelLogo } from './BattlePanelLogo'
 import type { Locale, Messages } from '../i18n'
 import type { ActiveTab, AuthState, ServerStatus } from '../types'
 
@@ -17,8 +18,12 @@ interface HeaderProps {
 
 function fmtRoundTime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
-  const mins = Math.floor(s / 60)
+  const hours = Math.floor(s / 3600)
+  const mins = Math.floor((s % 3600) / 60)
   const rem = s % 60
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+  }
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
 }
 
@@ -71,16 +76,7 @@ export function Header({
         <div className="flex flex-wrap items-center justify-between gap-4">
           {/* Left: Logo & Brand */}
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-cyan-400/30 bg-gradient-to-br from-[#0e2a3b] via-[#0d1824] to-[#2e180e] shadow-inner">
-              <svg viewBox="0 0 36 36" className="h-9 w-9" aria-hidden="true">
-                <rect x="0" y="0" width="18" height="36" fill="#0ea5e9" fillOpacity="0.22" />
-                <rect x="18" y="0" width="18" height="36" fill="#f26b1d" fillOpacity="0.28" />
-                <path
-                  d="M17 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm-4 9 5-2 7 2-1 3-4-1-1 4 4 6-3 1-4-5-3 5-3-1 3-7-2-2 2-3Z"
-                  fill="#f8fafc"
-                />
-              </svg>
-            </div>
+            <BattlePanelLogo />
             <div>
               <h1 className="hud-title text-2xl font-bold leading-none tracking-wider sm:text-[26px]">
                 <span className="text-white">{prefix}</span>{' '}
@@ -92,7 +88,43 @@ export function Header({
             </div>
           </div>
 
-          {/* Center: Online Status & Connection */}
+          {/* Center: Live Match KPI Strip */}
+          <div className="flex flex-wrap items-center divide-x divide-[#1c3044] rounded-lg border border-[#1e3448] bg-[#0c1620]/90 px-2 py-1.5">
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiPlayers}
+              </div>
+              <div className="font-mono text-base font-bold text-white">
+                {humans} / {maxPlayers}
+              </div>
+              <div className="font-mono text-[10px] text-slate-400">
+                ({bots > 0 ? `+${bots} BOTS` : t.kpiNoBots})
+              </div>
+            </div>
+
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiCurrentMap}
+              </div>
+              <div className="hud-title text-sm font-bold text-white">
+                {server?.map_name ?? '—'}
+              </div>
+              <div className="text-[10px] tracking-wider text-slate-400 uppercase">
+                ({server?.gamemode_label ?? t.kpiWaiting})
+              </div>
+            </div>
+
+            <div className="px-3">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {t.kpiTime}
+              </div>
+              <div className="font-mono text-base font-bold text-white">
+                {server ? fmtRoundTime(server.round_time_seconds) : '00:00'}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Server Online Status, Uptime & Controls */}
           <div className="rounded-lg border border-[#1e3448] bg-[#0c1620]/90 px-4 py-2">
             <div className="flex items-center gap-2">
               <span
@@ -148,10 +180,6 @@ export function Header({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-0.5 font-mono text-[11px] text-slate-300">
               <span>
-                <span className="text-slate-500">{t.labelAddress}</span>{' '}
-                {meta?.join_address ?? '—'}
-              </span>
-              <span>
                 <span className="text-slate-500">{t.labelPing}</span>{' '}
                 <span className="text-cyan-300">
                   {online
@@ -164,54 +192,21 @@ export function Header({
                 </span>
               </span>
               <span>
+                <span className="text-slate-500">Uptime:</span>{' '}
+                <span className="text-white">
+                  {server ? fmtUptime(server.uptime_seconds) : '—'}
+                </span>
+              </span>
+              <span>
                 <span className="text-slate-500">{t.labelVersion}</span>{' '}
                 {meta?.vu_version ?? 'VU 1.0.0'}
               </span>
-            </div>
-          </div>
-
-          {/* Right: Live KPI Strip */}
-          <div className="flex flex-wrap items-center divide-x divide-[#1c3044] rounded-lg border border-[#1e3448] bg-[#0c1620]/90 px-2 py-1.5">
-            <div className="px-3">
-              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                {t.kpiPlayers}
-              </div>
-              <div className="font-mono text-base font-bold text-white">
-                {humans} / {maxPlayers}
-              </div>
-              <div className="font-mono text-[10px] text-slate-400">
-                ({bots > 0 ? `+${bots} BOTS` : t.kpiNoBots})
-              </div>
-            </div>
-
-            <div className="px-3">
-              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                {t.kpiCurrentMap}
-              </div>
-              <div className="hud-title text-sm font-bold text-white">
-                {server?.map_name ?? '—'}
-              </div>
-              <div className="text-[10px] tracking-wider text-slate-400 uppercase">
-                ({server?.gamemode_label ?? t.kpiWaiting})
-              </div>
-            </div>
-
-            <div className="px-3">
-              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                {t.kpiTime}
-              </div>
-              <div className="font-mono text-base font-bold text-white">
-                {server ? fmtRoundTime(server.round_time_seconds) : '00:00'}
-              </div>
-            </div>
-
-            <div className="px-3">
-              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                {t.kpiUptime}
-              </div>
-              <div className="font-mono text-base font-bold text-white">
-                {server ? fmtUptime(server.uptime_seconds) : '—'}
-              </div>
+              {auth.authenticated && meta?.join_address && (
+                <span>
+                  <span className="text-slate-500">{t.labelAddress}</span>{' '}
+                  {meta.join_address}
+                </span>
+              )}
             </div>
           </div>
         </div>

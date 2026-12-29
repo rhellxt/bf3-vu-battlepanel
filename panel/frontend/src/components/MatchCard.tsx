@@ -21,8 +21,12 @@ const MAP_THEMES: Record<string, { from: string; via: string; to: string }> = {
 
 function fmtRoundTime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
-  const mins = Math.floor(s / 60)
+  const hours = Math.floor(s / 3600)
+  const mins = Math.floor((s % 3600) / 60)
   const rem = s % 60
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
+  }
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
 }
 
