@@ -456,8 +456,8 @@ class RankingStore:
                         (k_key, killer_name, v_key, victim_name),
                     )
 
-            # Record victim death (humans only)
-            if victim_name and not victim_is_bot:
+            # Record victim death (human-vs-human PvP only; deaths to bots are excluded from PvP K/D)
+            if victim_name and not victim_is_bot and not killer_is_bot:
                 v_key = victim_name.strip().lower()
                 conn.execute(
                     """

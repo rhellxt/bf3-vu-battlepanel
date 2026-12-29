@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **PvP Combat Dossier & Weapon Normalization:** Excluded bot-inflicted deaths from PvP `deaths`
+  in `player_combat_profile` so the Combat Dossier K/D reflects human-vs-human encounters
+  consistently while keeping bot kills tracked separately; added hyphen/space-insensitive weapon
+  catalog matching (`AEK-971` → `Assault Rifle`, etc.).
 - **RCON Stability & Battle Reports Reliability:** Fixed Frostbite 2 RCON request/response
   framing (`read_response_packet` in `rcon.py` and `event_listener.py`) to acknowledge and skip
   interleaved server-initiated events (`FROM_SERVER_BIT`, e.g., `player.onKill`) and verify

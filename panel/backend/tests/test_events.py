@@ -45,6 +45,7 @@ def _make_settings(db_path: Path) -> Settings:
 
 def test_weapon_normalization() -> None:
     assert normalize_weapon("Weapons/M16A4/M16A4") == ("M16A4", "M16A3 / M16A4", "Assault Rifle")
+    assert normalize_weapon("AEK-971") == ("AEK971", "AEK-971", "Assault Rifle")
     assert normalize_weapon("Weapons/Knife/Knife") == ("Knife", "Combat Knife", "Melee")
     assert normalize_weapon("Gameplay/Vehicles/M1Abrams/M1Abrams") == ("M1Abrams", "M1Abrams", "Vehicle")
 
@@ -60,6 +61,8 @@ def test_kill_events_populate_profile_weapons_streaks_and_rivalries(tmp_path: Pa
     listener.handle_event_words(["player.onKill", "Alpha", "BOT_Isaac", "Weapons/M16A4/M16A4", "false"])
     # Bravo kills Alpha once (breaks Alpha's streak of 2)
     listener.handle_event_words(["player.onKill", "Bravo", "Alpha", "Weapons/M98B/M98B", "true"])
+    # Bot kills Alpha — must NOT increment Alpha's PvP deaths
+    listener.handle_event_words(["player.onKill", "BOT_Isaac", "Alpha", "AEK-971", "false"])
 
     alpha = store.get_player_profile("Alpha")
     assert alpha["has_combat_data"] is True
@@ -78,7 +81,7 @@ def test_kill_events_populate_profile_weapons_streaks_and_rivalries(tmp_path: Pa
     assert weapons_by_id["M16A4"]["headshots"] == 1
     assert weapons_by_id["M16A4"]["bot_kills"] == 1
     assert weapons_by_id["Knife"]["kills"] == 1
-    assert len(listener.get_killfeed()) == 4
+    assert len(listener.get_killfeed()) == 5
 
 
 def test_chat_events_and_ban_list_parser(tmp_path: Path) -> None:

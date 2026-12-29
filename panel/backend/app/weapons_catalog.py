@@ -109,6 +109,11 @@ _LOWER_LOOKUP: dict[str, tuple[str, str, str]] = {
     k.lower(): (k, v[0], v[1]) for k, v in WEAPON_CATALOG.items()
 }
 
+_COMPACT_LOOKUP: dict[str, tuple[str, str, str]] = {
+    k.lower().replace("-", "").replace(" ", ""): (k, v[0], v[1])
+    for k, v in WEAPON_CATALOG.items()
+}
+
 
 def normalize_weapon(raw_code: str) -> tuple[str, str, str]:
     """Normalize Frostbite weapon/vehicle code into (weapon_id, display_name, category)."""
@@ -123,13 +128,19 @@ def normalize_weapon(raw_code: str) -> tuple[str, str, str]:
     # Remove common suffix tags like "_SP", "_MP", "_Silenced"
     clean_leaf = leaf.replace("_", " ").strip()
 
-    hit = _LOWER_LOOKUP.get(leaf.lower()) or _LOWER_LOOKUP.get(raw.lower())
+    hit = (
+        _LOWER_LOOKUP.get(leaf.lower())
+        or _LOWER_LOOKUP.get(raw.lower())
+        or _COMPACT_LOOKUP.get(leaf.lower().replace("-", "").replace(" ", ""))
+    )
     if hit:
         return hit
 
     # Try matching prefix before underscore (e.g. "M1911_Lit" -> "M1911")
     base = leaf.split("_", 1)[0]
-    hit_base = _LOWER_LOOKUP.get(base.lower())
+    hit_base = _LOWER_LOOKUP.get(base.lower()) or _COMPACT_LOOKUP.get(
+        base.lower().replace("-", "").replace(" ", "")
+    )
     if hit_base:
         return hit_base
 
