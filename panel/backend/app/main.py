@@ -1399,7 +1399,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 )
             return site_title, f"{site_title} — Venice Unleashed", live_desc, icon_img
 
-        @app.get("/{full_path:path}")
+        @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
         def serve_spa(full_path: str, request: Request) -> Response:
             if full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="Not found")
