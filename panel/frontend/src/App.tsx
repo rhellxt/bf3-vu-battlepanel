@@ -15,18 +15,24 @@ import { RankingCard } from './components/RankingCard'
 import { RulesView } from './components/RulesView'
 import { ScoreboardCard } from './components/ScoreboardCard'
 import { getMessages, LOCALE_STORAGE_KEY, normalizeLocale, type Locale } from './i18n'
+import { buildPath, navigateToPath, parseLocation } from './router'
 import type { ActiveTab, AuditEntry, AuthState, RankingsResponse, ServerStatus } from './types'
 
 export default function App() {
+  const initialRoute = parseLocation(window.location.pathname, window.location.search)
   const [status, setStatus] = useState<ServerStatus | null>(null)
   const [clientPingMs, setClientPingMs] = useState<number | null>(null)
   const [rankings, setRankings] = useState<RankingsResponse | null>(null)
-  const [selectedRankingMonth, setSelectedRankingMonth] = useState<string | null>(null)
+  const [selectedRankingMonth, setSelectedRankingMonth] = useState<string | null>(
+    initialRoute.rankingMonth,
+  )
   const [countdown, setCountdown] = useState(300)
   const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null, role: null })
+  const [authChecked, setAuthChecked] = useState(false)
   const [audit, setAudit] = useState<AuditEntry[]>([])
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard')
-  const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab)
+  const [selectedPlayer, setSelectedPlayer] = useState<string | null>(initialRoute.playerName)
+  const [selectedReportId, setSelectedReportId] = useState<number | null>(initialRoute.reportId)
   const [loginOpen, setLoginOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -69,13 +75,72 @@ export default function App() {
     }
   }, [hasUserLocale, status?.meta.default_locale])
 
-  // Keep <html lang> and document.title in sync with branding & locale
+  // Keep <html lang> and document.title in sync with branding, route & locale
   useEffect(() => {
     document.documentElement.lang = locale
     const title = status?.meta.title ?? 'BF3 VU Server'
     const tick = status?.meta.tickrate ? ` ${status.meta.tickrate}` : ''
-    document.title = `${title} — Venice Unleashed${tick}`
-  }, [locale, status?.meta.title, status?.meta.tickrate])
+    if (selectedPlayer) {
+      document.title = `${selectedPlayer} — ${title}`
+    } else if (activeTab === 'reports' && selectedReportId !== null) {
+      document.title = `Battle Report #${selectedReportId} — ${title}`
+    } else {
+      document.title = `${title} — Venice Unleashed${tick}`
+    }
+  }, [locale, status?.meta.title, status?.meta.tickrate, selectedPlayer, activeTab, selectedReportId])
+
+  // Sync browser Back/Forward navigation with app state
+  useEffect(() => {
+    const onPopState = () => {
+      const next = parseLocation(window.location.pathname, window.location.search)
+      setActiveTab(next.tab)
+      setSelectedPlayer(next.playerName)
+      setSelectedReportId(next.reportId)
+      setSelectedRankingMonth(next.rankingMonth)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  const handleSelectTab = useCallback(
+    (tab: ActiveTab, monthOverride?: string | null) => {
+      const nextMonth = monthOverride !== undefined ? monthOverride : tab === 'ranking' ? selectedRankingMonth : null
+      setActiveTab(tab)
+      setSelectedPlayer(null)
+      if (tab !== 'reports') {
+        setSelectedReportId(null)
+      }
+      navigateToPath(
+        buildPath({
+          tab,
+          reportId: tab === 'reports' ? null : null,
+          rankingMonth: tab === 'ranking' ? nextMonth : null,
+        }),
+      )
+    },
+    [selectedRankingMonth],
+  )
+
+  const handleOpenPlayer = useCallback((name: string) => {
+    setSelectedPlayer(name)
+    navigateToPath(buildPath({ tab: activeTab, playerName: name }))
+  }, [activeTab])
+
+  const handleClosePlayer = useCallback(() => {
+    setSelectedPlayer(null)
+    navigateToPath(
+      buildPath({
+        tab: activeTab,
+        reportId: activeTab === 'reports' ? selectedReportId : null,
+        rankingMonth: activeTab === 'ranking' ? selectedRankingMonth : null,
+      }),
+    )
+  }, [activeTab, selectedReportId, selectedRankingMonth])
+
+  const handleSelectReport = useCallback((id: number | null) => {
+    setSelectedReportId(id)
+    navigateToPath(buildPath({ tab: 'reports', reportId: id }))
+  }, [])
 
   const notify = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text })
@@ -111,8 +176,11 @@ export default function App() {
     (month: string | null) => {
       setSelectedRankingMonth(month)
       void refreshRankings(month)
+      if (activeTab === 'ranking' && !selectedPlayer) {
+        navigateToPath(buildPath({ tab: 'ranking', rankingMonth: month }))
+      }
     },
-    [refreshRankings],
+    [refreshRankings, activeTab, selectedPlayer],
   )
 
   const refreshAudit = useCallback(async () => {
@@ -131,6 +199,7 @@ export default function App() {
       .getMe()
       .then((me) => setAuth(me))
       .catch(() => {})
+      .finally(() => setAuthChecked(true))
 
     const statusTimer = window.setInterval(() => void refreshStatus(), 5000)
     const rankTimer = window.setInterval(() => void refreshRankings(), 30000)
@@ -148,8 +217,10 @@ export default function App() {
   useEffect(() => {
     if (auth.authenticated && activeTab === 'admin') {
       void refreshAudit()
+    } else if (authChecked && !auth.authenticated && activeTab === 'admin') {
+      setLoginOpen(true)
     }
-  }, [auth.authenticated, activeTab, refreshAudit])
+  }, [auth.authenticated, authChecked, activeTab, refreshAudit])
 
   const runAdmin = async (fn: () => Promise<unknown>, successMsg: string) => {
     setBusy(true)
@@ -174,7 +245,9 @@ export default function App() {
   const handleLogout = async () => {
     await api.logout()
     setAuth({ authenticated: false, username: null, role: null })
-    if (activeTab === 'admin') setActiveTab('dashboard')
+    if (activeTab === 'admin') {
+      handleSelectTab('dashboard')
+    }
     notify('ok', t.toastLogoutOk)
   }
 
@@ -205,7 +278,7 @@ export default function App() {
         locale={locale}
         t={t}
         onToggleLocale={handleToggleLocale}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onOpenLogin={() => setLoginOpen(true)}
         onLogout={() => void handleLogout()}
       />
@@ -288,7 +361,7 @@ export default function App() {
                 }
               }}
               onBanPlayer={handleBanPlayer}
-              onSelectPlayer={setSelectedPlayer}
+              onSelectPlayer={handleOpenPlayer}
             />
 
             <HallOfFameCard
@@ -297,11 +370,12 @@ export default function App() {
               t={t}
               onOpenRanking={(month) => {
                 if (month !== undefined) {
-                  handleSelectRankingMonth(month)
+                  setSelectedRankingMonth(month)
+                  void refreshRankings(month)
                 }
-                setActiveTab('ranking')
+                handleSelectTab('ranking', month)
               }}
-              onSelectPlayer={setSelectedPlayer}
+              onSelectPlayer={handleOpenPlayer}
             />
           </div>
         )}
@@ -333,9 +407,9 @@ export default function App() {
                 }
               }}
               onBanPlayer={handleBanPlayer}
-              onSelectPlayer={setSelectedPlayer}
+              onSelectPlayer={handleOpenPlayer}
             />
-            <LiveFeedCard locale={locale} onSelectPlayer={setSelectedPlayer} />
+            <LiveFeedCard locale={locale} onSelectPlayer={handleOpenPlayer} />
           </div>
         )}
 
@@ -365,12 +439,17 @@ export default function App() {
             locale={locale}
             t={t}
             onSelectMonth={handleSelectRankingMonth}
-            onSelectPlayer={setSelectedPlayer}
+            onSelectPlayer={handleOpenPlayer}
           />
         )}
 
         {activeTab === 'reports' && (
-          <BattleReportsView locale={locale} onSelectPlayer={setSelectedPlayer} />
+          <BattleReportsView
+            locale={locale}
+            selectedReportId={selectedReportId}
+            onSelectReport={handleSelectReport}
+            onSelectPlayer={handleOpenPlayer}
+          />
         )}
 
         {activeTab === 'rules' && <RulesView status={status} isAdmin={auth.authenticated} t={t} />}
@@ -428,7 +507,7 @@ export default function App() {
       <PlayerStatsModal
         playerName={selectedPlayer}
         locale={locale}
-        onClose={() => setSelectedPlayer(null)}
+        onClose={handleClosePlayer}
       />
     </div>
   )

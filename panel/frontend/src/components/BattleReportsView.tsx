@@ -16,6 +16,8 @@ import { BattleReportModal } from './BattleReportModal'
 
 interface BattleReportsViewProps {
   locale: Locale
+  selectedReportId: number | null
+  onSelectReport: (id: number | null) => void
   onSelectPlayer: (name: string) => void
 }
 
@@ -41,11 +43,15 @@ function fmtDateTime(iso: string, locale: Locale): string {
   }
 }
 
-export function BattleReportsView({ locale, onSelectPlayer }: BattleReportsViewProps) {
+export function BattleReportsView({
+  locale,
+  selectedReportId,
+  onSelectReport,
+  onSelectPlayer,
+}: BattleReportsViewProps) {
   const pt = locale === 'pt-BR'
   const [reports, setReports] = useState<BattleReportSummary[]>([])
   const [loading, setLoading] = useState(true)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
   const [failedImgs, setFailedImgs] = useState<Record<number, boolean>>({})
 
   const loadReports = useCallback(async () => {
@@ -130,7 +136,7 @@ export function BattleReportsView({ locale, onSelectPlayer }: BattleReportsViewP
               <button
                 key={r.id}
                 type="button"
-                onClick={() => setSelectedId(r.id)}
+                onClick={() => onSelectReport(r.id)}
                 className="hud-card group overflow-hidden rounded-lg text-left transition hover:border-cyan-400/50 hover:shadow-lg hover:shadow-cyan-950/40"
               >
                 {/* Map Thumbnail Header */}
@@ -233,9 +239,9 @@ export function BattleReportsView({ locale, onSelectPlayer }: BattleReportsViewP
       )}
 
       <BattleReportModal
-        reportId={selectedId}
+        reportId={selectedReportId}
         locale={locale}
-        onClose={() => setSelectedId(null)}
+        onClose={() => onSelectReport(null)}
         onSelectPlayer={onSelectPlayer}
       />
     </section>

@@ -4,6 +4,11 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Deep-Linking & Shareable URLs:** Added client-side History API routing (`router.ts`) so every
+  section (`/`, `/scoreboard`, `/maps`, `/ranking?month=YYYY-MM`, `/reports`, `/rules`, `/guide`,
+  `/admin`) and shareable detail modal (`/reports/:id`, `/players/:name`) has its own URL with
+  browser Back/Forward support, dynamic page titles, and 1-click **Share** (copy link) buttons on
+  Battle Reports and Player Combat Dossiers.
 - **PvP Combat Dossier & Weapon Normalization:** Excluded bot-inflicted deaths from PvP `deaths`
   in `player_combat_profile` so the Combat Dossier K/D reflects human-vs-human encounters
   consistently while keeping bot kills tracked separately; added hyphen/space-insensitive weapon

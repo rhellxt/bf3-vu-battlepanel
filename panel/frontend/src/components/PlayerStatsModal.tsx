@@ -1,4 +1,4 @@
-import { Award, Crosshair, Flame, Skull, Swords, Target, X } from 'lucide-react'
+import { Award, Check, Crosshair, Flame, Link2, Skull, Swords, Target, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
@@ -22,6 +22,25 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
   const [profile, setProfile] = useState<PlayerProfileResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [copiedLink, setCopiedLink] = useState(false)
+
+  useEffect(() => {
+    if (!playerName) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [playerName, onClose])
+
+  const handleCopyLink = () => {
+    if (!playerName) return
+    const url = `${window.location.origin}/players/${encodeURIComponent(profile?.player_name ?? playerName)}`
+    void navigator.clipboard?.writeText(url).then(() => {
+      setCopiedLink(true)
+      window.setTimeout(() => setCopiedLink(false), 2000)
+    })
+  }
 
   useEffect(() => {
     if (!playerName) {
@@ -78,12 +97,32 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              title={isPt ? 'Copiar link do perfil' : 'Copy player profile link'}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#1d3245] bg-[#0e1b29] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-200"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">{isPt ? 'Copiado!' : 'Copied!'}</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{isPt ? 'Compartilhar' : 'Share'}</span>
+                </>
+              )}
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
