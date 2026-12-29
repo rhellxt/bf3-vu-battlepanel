@@ -27,15 +27,30 @@ flowchart LR
 2. **Web Admin & Status Panel (`panel/`)**
    - Built with **FastAPI + SQLite** (`panel/backend/`) and **React + Vite + Tailwind CSS**
      (`panel/frontend/`), packaged into a single Docker image (`panel/Dockerfile`, port `8098`).
+   - **Whitelabel & Bilingual (`EN` / `PT-BR`):** configurable via `.env` and SQLite overrides
+     (`panel_settings`), with an in-header language toggle (`DEFAULT_LOCALE`).
    - Exposed publicly through Nginx Proxy Manager (TLS + security headers + anti-bot).
-   - **Public read-only dashboard:** live match status, tickets, map rotation (`MapList`), real-time
-     US vs RU scoreboard with `fun-bots` anti-bot separation, monthly human-only ranking, and rules.
-   - **Authenticated Admin mode:** username/password login (`POST /api/auth/login`) with HMAC-signed
-     `HttpOnly` session cookies and login rate limiting, unlocking map switching, next-map selection,
-     round restart/skip, `admin.say`/`admin.yell` messaging, player kick/kill/move, raw Frostbite
-     RCON console, and an admin audit log.
+   - **Public read-only dashboard:** live match status with official BF3 map artwork banner,
+     tickets, map rotation (`MapList`), real-time US vs RU scoreboard with `fun-bots` anti-bot
+     separation, monthly human-only ranking, clickable **Battlelog-style Player Combat Dossier**
+     (weapons, headshots, HS %, best killstreak, melee/dogtags, favorite victim & nemesis),
+     rules/specs with live VU telemetry (`vu.FrequencyMode`, `vu.Fps`, `modList.ListRunning`), and a
+     step-by-step **How To Play / Guia** onboarding tab.
+   - **Role-Based Admin mode (`superadmin` vs `admin`):** username/password login
+     (`POST /api/auth/login`) with HMAC-signed `HttpOnly` session cookies, login rate limiting, and
+     PBKDF2-SHA256 hashed SQLite users (`admin_users`) alongside the primary `.env` superadmin.
+     - **`admin`:** map switching, next-map queue, round restart/skip, `admin.say`/`admin.yell`,
+       player move/kill/kick/ban (`banList.add`), and audit log.
+     - **`superadmin`:** categorized Admin Panel unlocking Branding & Rules editor (with optional
+       live `vars.serverName` sync), 1-click Gameplay Presets & Special Mode Launchers (Gun Master,
+       TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON
+       console, Admin User Management, optional `Startup.txt` synchronization (`STARTUP_TXT_PATH`),
+       and an explicit BF3 Server Restart button (Pelican Client API or RCON `admin.shutDown`) with
+       online-player confirmation modal.
    - Communicates with the BF3 VU server over the **Frostbite 2 RCON TCP protocol** (`47200/tcp`) on
-     the internal network only; player IP addresses are stripped before reaching the API.
+     the internal network only, using both a 5s status poller (`collector.py`) and a persistent
+     event stream (`event_listener.py`, `admin.eventsEnabled true`) for live `player.onKill`
+     telemetry; player IP addresses are stripped before reaching the API.
 
 3. **Automation & Operations (Planned)**
    - Periodic health monitoring (container status + RCON responsiveness).
@@ -48,8 +63,8 @@ flowchart LR
   port (`8443`) are reachable externally.
 - **Frostbite RCON (`47200/tcp`):** internal only. The RCON password is stored exclusively in
   environment variables on the host and never sent to the browser.
-- **Web Panel auth:** every mutating endpoint (map change, kick/ban, say/yell, restart) requires a
-  valid authenticated admin session. Read-only status visibility (public vs. login-only) will be
-  configurable.
+- **Web Panel auth:** every mutating endpoint requires a valid authenticated session (`admin` for
+  match/player moderation; `superadmin` strictly enforced with `403 Forbidden` for RCON console,
+  server settings/presets, mods, user management, and server restarts).
 - **Timeouts and isolation:** every RCON request uses a short connect/read timeout so an offline or
   restarting game server degrades the UI cleanly without blocking requests.
