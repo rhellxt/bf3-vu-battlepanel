@@ -64,9 +64,16 @@ export function MatchCard({ status, t }: MatchCardProps) {
               src={mapArtworkUrl}
               alt={server?.map_name ?? mapId}
               onError={() => setImgFailed(true)}
-              className="absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover object-center opacity-[0.52] transition-opacity duration-500"
+              style={{ filter: 'blur(1px) brightness(0.8)' }}
             />
-            <div className="absolute inset-0 bg-black/20" />
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(95deg, rgba(8, 16, 24, 0.86) 0%, rgba(8, 16, 24, 0.56) 55%, rgba(8, 16, 24, 0.24) 100%)',
+              }}
+            />
           </>
         ) : (
           <svg
