@@ -38,6 +38,7 @@ Core goals:
 | `CLAUDE.md` | Pointer to `GEMINI.md` |
 | `context.md` | Gitignored private local infrastructure notes (host IP, container UUID, paths) |
 | `docs/` | Modular technical documentation (architecture, server config, deployment, troubleshooting) |
+| `mods/BattlePanelTelemetry/` | Optional server-side VU Lua mod exposing `bp.roundStats` over RCON for Battle Reports |
 | `panel/backend/` | FastAPI + SQLite backend, Frostbite 2 RCON client, anti-bot filter, monthly ranking collector, admin auth |
 | `panel/frontend/` | React + Vite + Tailwind CSS BF3 Tactical HUD frontend |
 | `panel/Dockerfile` | Multi-stage Docker build (React SPA + FastAPI runtime on `:8098`) |

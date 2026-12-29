@@ -32,30 +32,36 @@ flowchart LR
    - Exposed publicly through Nginx Proxy Manager (TLS + security headers + anti-bot).
    - **Public read-only dashboard:** live match status with official BF3 map artwork banner,
      tickets, map rotation (`MapList`), real-time US vs RU scoreboard with `fun-bots` anti-bot
-     separation, monthly human-only ranking, **Battle Reports** match history (`GET /api/reports`,
-     `GET /api/reports/{id}`) automatically recorded on `server.onRoundOver*` (with optional
-     `BattlePanelTelemetry` VU mod enrichment via `bp.roundStats` for revives, longest kill
-     distance, roadkills, and kits), clickable **Battlelog-style Player Combat Dossier**
-     (weapons, headshots, HS %, best killstreak, melee/dogtags, favorite victim & nemesis),
-     rules/specs with live VU telemetry (`vu.FrequencyMode`, `vu.Fps`, `modList.ListRunning`), and a
-     step-by-step **How To Play / Guia** onboarding tab.
+     separation and live difficulty detection, **Live Kill Feed & In-Game Chat** on the Scoreboard
+     tab (`GET /api/live-feed`), **Monthly Ranking** with archived month selector & **Hall of Fame**
+     champions (`GET /api/rankings?month=YYYY-MM`), **Battle Reports** match history
+     (`GET /api/reports`, `GET /api/reports/{id}`) automatically recorded on `server.onRoundOver*`
+     (with optional `BattlePanelTelemetry` VU mod enrichment via `bp.roundStats` for revives,
+     longest kill distance, roadkills, and kits), clickable **Battlelog-style Player Combat
+     Dossier** (weapons, headshots, HS %, best killstreak, melee/dogtags, favorite victim &
+     nemesis), rules/specs with live VU telemetry (`vu.FrequencyMode`, `vu.Fps`,
+     `modList.ListRunning`), and a step-by-step **How To Play / Guia** onboarding tab.
    - **Role-Based Admin mode (`superadmin` vs `admin`):** username/password login
      (`POST /api/auth/login`) with HMAC-signed `HttpOnly` session cookies, login rate limiting, and
      PBKDF2-SHA256 hashed SQLite users (`admin_users`) alongside the primary `.env` superadmin.
-     - **`admin`:** map switching, next-map queue, round restart/skip, `admin.say`/`admin.yell`,
-       player move/kill/kick/ban (`banList.add`), `BanList` unban management (`banList.list` /
-       `banList.remove`), `MapList` rotation editing (`mapList.add` / `mapList.remove` / reorder),
-       and audit log.
-     - **`superadmin`:** categorized Admin Panel unlocking Branding & Rules editor (with optional
-       live `vars.serverName` sync), 1-click Gameplay Presets & Special Mode Launchers (Gun Master,
-       TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON
-       console, Admin User Management, optional `Startup.txt` synchronization (`STARTUP_TXT_PATH`),
-       and an explicit BF3 Server Restart button (Pelican Client API or RCON `admin.shutDown`) with
-       online-player confirmation modal.
+     - **`admin`:** map switching, next-map queue, round restart/skip, `admin.say`/`admin.yell` (and
+       optional fullscreen Big Yell), player move/kill/kick/ban (`banList.add`), `BanList` unban
+       management (`banList.list` / `banList.remove`), `MapList` rotation editing with BF3/VU
+       map-to-mode compatibility filtering and shared admin MapList presets, self-service password
+       change, and audit log.
+     - **`superadmin`:** categorized Admin Panel unlocking **Fun-Bots live control** (1-click
+       Easy/Medium/Hard/Insane presets, live spawn/kill/kick, `SpawnMode`, `BotWeapon`, `BotKit`,
+       toggles, and `funbots.saveall`), Branding & Rules editor (with optional live `vars.serverName`
+       sync), 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF),
+       live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User
+       Management, optional `Startup.txt` synchronization (`STARTUP_TXT_PATH`), and an explicit BF3
+       Server Restart button (Pelican Client API or RCON `admin.shutDown`) with online-player
+       confirmation modal.
    - Communicates with the BF3 VU server over the **Frostbite 2 RCON TCP protocol** (`47200/tcp`) on
      the internal network only, using both a 5s status poller (`collector.py`) and a persistent
-     event stream (`event_listener.py`, `admin.eventsEnabled true`) for live `player.onKill`
-     telemetry; player IP addresses are stripped before reaching the API.
+     event stream (`event_listener.py`, `admin.eventsEnabled true`) for live `player.onKill`,
+     `player.onChat`, and `server.onRoundOver*` telemetry; player IP addresses are stripped before
+     reaching the API.
 
 3. **Automation & Operations (Planned)**
    - Periodic health monitoring (container status + RCON responsiveness).
