@@ -4,6 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **MapList Compatibility Filtering & Shared Presets:** Added the full BF3/VU map-to-gamemode
+  compatibility matrix (`maps_catalog.py`), bidirectional Map ↔ Mode filtering in the Admin
+  MapList editor (with backend validation against invalid combinations), and shared SQLite-backed
+  MapList presets (`GET/POST/DELETE /api/admin/maplist/presets`, `POST .../apply`) with 1-click
+  style generators (TDM, Gun Master, Conquest Large, Rush, CTF) so any admin can save, apply, or
+  delete playlists.
 - **Fun-Bots Superadmin Control:** Added a superadmin-only `FUN-BOTS` admin tab and RCON endpoints
   (`/api/admin/funbots`, `/api/admin/funbots/config`, `/api/admin/funbots/preset/{id}`,
   `/api/admin/funbots/action`) with 1-click difficulty presets (`Easy`, `Medium`, `Hard`, `Insane`),

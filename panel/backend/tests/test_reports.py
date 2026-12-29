@@ -338,3 +338,68 @@ def test_funbots_var_parsing_and_difficulty_label() -> None:
     assert derive_bot_difficulty_label("2.5") == "Hard"
     assert derive_bot_difficulty_label("0.5") == "Insane"
     assert derive_bot_difficulty_label(None) == ""
+
+
+def test_map_mode_compatibility_and_shared_presets(tmp_path: Path, monkeypatch: Any) -> None:
+    from app.auth import SESSION_COOKIE_NAME, create_session_token
+    from app.maps_catalog import build_maps_catalog, is_valid_map_mode
+
+    assert is_valid_map_mode("XP2_Skybar", "GunMaster0") is True
+    assert is_valid_map_mode("XP2_Skybar", "ConquestLarge0") is False
+    assert is_valid_map_mode("XP1_001", "ConquestAssaultLarge0") is True
+    assert is_valid_map_mode("XP1_001", "ConquestLarge0") is False
+    assert is_valid_map_mode("XP5_004", "AirSuperiority0") is False
+    assert is_valid_map_mode("XP5_001", "AirSuperiority0") is True
+
+    catalog = build_maps_catalog()
+    ziba = next(m for m in catalog["maps"] if m["id"] == "XP2_Skybar")
+    assert "GunMaster0" in ziba["modes"]
+    assert "ConquestLarge0" not in ziba["modes"]
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_presets.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "presets.db")
+    app = create_app(settings=cfg, start_collector=False)
+    client = TestClient(app)
+
+    # Admin 1 creates a shared preset
+    admin1_token = create_session_token("admin1", cfg.session_secret, 3600, role="admin")
+    client.cookies.set(SESSION_COOKIE_NAME, admin1_token)
+
+    # Incompatible map/mode rejected
+    bad = client.post(
+        "/api/admin/maplist/presets",
+        json={
+            "name": "Bad Preset",
+            "entries": [{"map_id": "XP2_Skybar", "gamemode": "ConquestLarge0", "rounds": 1}],
+        },
+    )
+    assert bad.status_code == 400
+
+    # Valid Gun Master preset created
+    ok = client.post(
+        "/api/admin/maplist/presets",
+        json={
+            "name": "Gun Master Night",
+            "description": "Close Quarters GM",
+            "entries": [
+                {"map_id": "XP2_Skybar", "gamemode": "GunMaster0", "rounds": 1},
+                {"map_id": "XP2_Factory", "gamemode": "GunMaster0", "rounds": 1},
+            ],
+        },
+    )
+    assert ok.status_code == 200
+    preset_id = ok.json()["preset"]["id"]
+    assert ok.json()["preset"]["created_by"] == "admin1"
+
+    # Admin 2 can list and delete Admin 1's preset
+    admin2_token = create_session_token("admin2", cfg.session_secret, 3600, role="admin")
+    client.cookies.set(SESSION_COOKIE_NAME, admin2_token)
+    listed = client.get("/api/admin/maplist/presets")
+    assert listed.status_code == 200
+    assert len(listed.json()["presets"]) == 1
+
+    deleted = client.delete(f"/api/admin/maplist/presets/{preset_id}")
+    assert deleted.status_code == 200
+    assert client.get("/api/admin/maplist/presets").json()["presets"] == []

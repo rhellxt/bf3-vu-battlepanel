@@ -127,6 +127,16 @@ class RankingStore:
 
                 CREATE INDEX IF NOT EXISTS idx_battle_reports_created
                     ON battle_reports (id DESC);
+
+                CREATE TABLE IF NOT EXISTS maplist_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    entries_json TEXT NOT NULL
+                );
                 """
             )
 
@@ -750,3 +760,108 @@ class RankingStore:
             "highlights": payload.get("highlights", {}),
             "top_weapons": payload.get("top_weapons", []),
         }
+
+    def list_maplist_presets(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, name, description, created_by, created_at, updated_at, entries_json
+                FROM maplist_presets
+                ORDER BY updated_at DESC, id DESC
+                """
+            ).fetchall()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            entries: list[dict[str, Any]] = []
+            try:
+                parsed = json.loads(row["entries_json"])
+                if isinstance(parsed, list):
+                    entries = parsed
+            except json.JSONDecodeError:
+                entries = []
+            results.append(
+                {
+                    "id": int(row["id"]),
+                    "name": row["name"],
+                    "description": row["description"],
+                    "created_by": row["created_by"],
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
+                    "entries": entries,
+                }
+            )
+        return results
+
+    def get_maplist_preset(self, preset_id: int) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, name, description, created_by, created_at, updated_at, entries_json
+                FROM maplist_presets
+                WHERE id = ?
+                """,
+                (preset_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            entries = json.loads(row["entries_json"])
+            if not isinstance(entries, list):
+                entries = []
+        except json.JSONDecodeError:
+            entries = []
+        return {
+            "id": int(row["id"]),
+            "name": row["name"],
+            "description": row["description"],
+            "created_by": row["created_by"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "entries": entries,
+        }
+
+    def save_maplist_preset(
+        self,
+        *,
+        name: str,
+        description: str,
+        created_by: str,
+        entries: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        clean_name = name.strip()
+        serialized = json.dumps(entries, ensure_ascii=False)
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO maplist_presets (
+                    name, description, created_by, created_at, updated_at, entries_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET
+                    description = excluded.description,
+                    created_by = excluded.created_by,
+                    updated_at = excluded.updated_at,
+                    entries_json = excluded.entries_json
+                """,
+                (clean_name, description.strip(), created_by, now_iso, now_iso, serialized),
+            )
+            row = conn.execute(
+                "SELECT id FROM maplist_presets WHERE name = ?",
+                (clean_name,),
+            ).fetchone()
+        preset_id = int(row["id"]) if row else 0
+        return self.get_maplist_preset(preset_id) or {
+            "id": preset_id,
+            "name": clean_name,
+            "description": description.strip(),
+            "created_by": created_by,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+            "entries": entries,
+        }
+
+    def delete_maplist_preset(self, preset_id: int) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM maplist_presets WHERE id = ?", (preset_id,))
+            return cur.rowcount > 0

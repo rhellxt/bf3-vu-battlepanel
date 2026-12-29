@@ -8,6 +8,8 @@ import type {
   BattleReportSummary,
   FunBotsConfigResponse,
   LiveFeedResponse,
+  MapListPreset,
+  MapListPresetItem,
   MapsCatalogResponse,
   PlayerProfileResponse,
   RankingsResponse,
@@ -74,6 +76,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ from_index, to_index }),
     }),
+  getMapListPresets: () => request<{ presets: MapListPreset[] }>('/api/admin/maplist/presets'),
+  saveMapListPreset: (payload: {
+    name: string
+    description?: string
+    entries?: Pick<MapListPresetItem, 'map_id' | 'gamemode' | 'rounds'>[]
+  }) =>
+    request<{ ok: boolean; preset: MapListPreset }>('/api/admin/maplist/presets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteMapListPreset: (presetId: number) =>
+    request<{ ok: boolean; id: number }>(`/api/admin/maplist/presets/${presetId}`, {
+      method: 'DELETE',
+    }),
+  applyMapListPreset: (presetId: number, switch_now = false) =>
+    request<{ ok: boolean; preset: string; count: number; switch_now: boolean }>(
+      `/api/admin/maplist/presets/${presetId}/apply`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ switch_now }),
+      },
+    ),
   getFunBotsConfig: () => request<FunBotsConfigResponse>('/api/admin/funbots'),
   updateFunBotsConfig: (vars: Record<string, string>, save = false) =>
     request<{ ok: boolean; updated: Record<string, string>; saved: boolean }>(

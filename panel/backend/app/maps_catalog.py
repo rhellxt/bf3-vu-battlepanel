@@ -89,3 +89,131 @@ def gamemode_display_name(mode_id: str) -> str:
 
 def squad_display_name(squad_id: int) -> str:
     return SQUAD_NAMES.get(squad_id, f"Squad {squad_id}")
+
+
+_BASE_MODES: tuple[str, ...] = (
+    "ConquestLarge0",
+    "ConquestSmall0",
+    "RushLarge0",
+    "SquadRush0",
+    "TeamDeathMatch0",
+    "TeamDeathMatchC0",
+    "SquadDeathMatch0",
+)
+
+_B2K_ASSAULT_MODES: tuple[str, ...] = (
+    "ConquestAssaultLarge0",
+    "ConquestAssaultSmall0",
+    "ConquestAssaultSmall1",
+    "RushLarge0",
+    "SquadRush0",
+    "TeamDeathMatch0",
+    "TeamDeathMatchC0",
+    "SquadDeathMatch0",
+)
+
+_CQ_MODES: tuple[str, ...] = (
+    "Domination0",
+    "GunMaster0",
+    "TeamDeathMatchC0",
+    "SquadDeathMatch0",
+)
+
+_AK_MODES: tuple[str, ...] = (
+    "ConquestLarge0",
+    "ConquestSmall0",
+    "RushLarge0",
+    "SquadRush0",
+    "TeamDeathMatch0",
+    "TeamDeathMatchC0",
+    "SquadDeathMatch0",
+    "TankSuperiority0",
+)
+
+_AM_MODES: tuple[str, ...] = (
+    "ConquestLarge0",
+    "ConquestSmall0",
+    "RushLarge0",
+    "SquadRush0",
+    "TeamDeathMatch0",
+    "TeamDeathMatchC0",
+    "SquadDeathMatch0",
+    "Scavenger0",
+    "GunMaster0",
+)
+
+_EG_MODES: tuple[str, ...] = (
+    "ConquestLarge0",
+    "ConquestSmall0",
+    "RushLarge0",
+    "SquadRush0",
+    "TeamDeathMatch0",
+    "TeamDeathMatchC0",
+    "SquadDeathMatch0",
+    "CaptureTheFlag0",
+)
+
+MAP_SUPPORTED_MODES: dict[str, tuple[str, ...]] = {
+    # Base game
+    "MP_001": _BASE_MODES,
+    "MP_003": _BASE_MODES,
+    "MP_007": _BASE_MODES,
+    "MP_011": _BASE_MODES,
+    "MP_012": _BASE_MODES,
+    "MP_013": _BASE_MODES,
+    "MP_017": _BASE_MODES,
+    "MP_018": _BASE_MODES,
+    "MP_Subway": _BASE_MODES,
+    # Back to Karkand (XP1)
+    "XP1_001": _B2K_ASSAULT_MODES,
+    "XP1_002": ("ConquestLarge0", "ConquestSmall0", *_B2K_ASSAULT_MODES),
+    "XP1_003": _B2K_ASSAULT_MODES,
+    "XP1_004": _B2K_ASSAULT_MODES,
+    # Close Quarters (XP2)
+    "XP2_Factory": _CQ_MODES,
+    "XP2_Office": _CQ_MODES,
+    "XP2_Palace": _CQ_MODES,
+    "XP2_Skybar": _CQ_MODES,
+    # Armored Kill (XP3)
+    "XP3_Alborz": _AK_MODES,
+    "XP3_Desert": _AK_MODES,
+    "XP3_Shield": _AK_MODES,
+    "XP3_Valley": _AK_MODES,
+    # Aftermath (XP4)
+    "XP4_FD": _AM_MODES,
+    "XP4_Parl": _AM_MODES,
+    "XP4_Quake": _AM_MODES,
+    "XP4_Rubble": _AM_MODES,
+    # End Game (XP5)
+    "XP5_001": (*_EG_MODES, "AirSuperiority0"),
+    "XP5_002": (*_EG_MODES, "AirSuperiority0"),
+    "XP5_003": (*_EG_MODES, "AirSuperiority0"),
+    "XP5_004": _EG_MODES,
+}
+
+
+def is_valid_map_mode(map_id: str, gamemode: str) -> bool:
+    supported = MAP_SUPPORTED_MODES.get(map_id)
+    if supported is None:
+        return True  # allow custom/modded map IDs outside catalog
+    return gamemode in supported
+
+
+def build_maps_catalog() -> dict[str, list[dict[str, object]]]:
+    maps = [
+        {
+            "id": mid,
+            "name": mname,
+            "modes": list(MAP_SUPPORTED_MODES.get(mid, tuple(GAMEMODE_LABELS.keys()))),
+        }
+        for mid, mname in MAP_NAMES.items()
+    ]
+    gamemodes = [
+        {
+            "id": gid,
+            "label": glabel,
+            "maps": [mid for mid in MAP_NAMES if gid in MAP_SUPPORTED_MODES.get(mid, ())],
+        }
+        for gid, glabel in GAMEMODE_LABELS.items()
+    ]
+    return {"maps": maps, "gamemodes": gamemodes}

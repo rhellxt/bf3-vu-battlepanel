@@ -29,7 +29,14 @@ from .collector import ServerCollector
 from .config import Settings, load_settings
 from .db import RankingStore, current_month_key
 from .event_listener import RconEventListener
-from .maps_catalog import GAMEMODE_LABELS, MAP_NAMES
+from .maps_catalog import (
+    GAMEMODE_LABELS,
+    MAP_NAMES,
+    build_maps_catalog,
+    gamemode_display_name,
+    is_valid_map_mode,
+    map_display_name,
+)
 from .rcon import (
     FrostbiteRconClient,
     RconError,
@@ -269,6 +276,22 @@ class MapListMoveRequest(BaseModel):
     to_index: int = Field(ge=0, le=500)
 
 
+class MapListPresetEntry(BaseModel):
+    map_id: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_]+$")
+    gamemode: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_]+$")
+    rounds: int = Field(default=1, ge=1, le=10)
+
+
+class MapListPresetCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    description: str = Field(default="", max_length=200)
+    entries: list[MapListPresetEntry] = Field(default_factory=list, max_length=100)
+
+
+class MapListPresetApplyRequest(BaseModel):
+    switch_now: bool = False
+
+
 class FunBotsConfigRequest(BaseModel):
     vars: dict[str, str] = Field(default_factory=dict)
     save: bool = False
@@ -405,10 +428,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
     @app.get("/api/maps/catalog")
     def get_maps_catalog() -> dict[str, Any]:
-        return {
-            "maps": [{"id": k, "name": v} for k, v in MAP_NAMES.items()],
-            "gamemodes": [{"id": k, "label": v} for k, v in GAMEMODE_LABELS.items()],
-        }
+        return build_maps_catalog()
 
     @app.get("/api/reports")
     def get_battle_reports(limit: int = 20) -> dict[str, Any]:
@@ -613,6 +633,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
     @app.post("/api/admin/maplist/add")
     def admin_maplist_add(body: MapListAddRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        if not is_valid_map_mode(body.map_id, body.gamemode):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Incompatible map/mode combination: {body.map_id} does not support {body.gamemode}",
+            )
         cmd = ["mapList.add", body.map_id, body.gamemode, str(body.rounds)]
         if body.index is not None:
             cmd.append(str(body.index))
@@ -669,6 +694,126 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         )
         collector.poll_once()
         return {"ok": True}
+
+    @app.get("/api/admin/maplist/presets")
+    def admin_list_maplist_presets(_admin: str = Depends(require_admin)) -> dict[str, Any]:
+        return {"presets": store.list_maplist_presets()}
+
+    @app.post("/api/admin/maplist/presets")
+    def admin_save_maplist_preset(
+        body: MapListPresetCreateRequest,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        entries_to_save: list[dict[str, Any]] = []
+        if body.entries:
+            for item in body.entries:
+                if not is_valid_map_mode(item.map_id, item.gamemode):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Incompatible map/mode: {item.map_id} / {item.gamemode}",
+                    )
+                entries_to_save.append(
+                    {
+                        "map_id": item.map_id,
+                        "map_name": map_display_name(item.map_id),
+                        "gamemode": item.gamemode,
+                        "gamemode_label": gamemode_display_name(item.gamemode),
+                        "rounds": item.rounds,
+                    }
+                )
+        else:
+            # Snapshot current live server MapList
+            list_resp = run_rcon_or_502("mapList.list")
+            live_maps = parse_map_list(list_resp)
+            if not live_maps:
+                raise HTTPException(status_code=400, detail="Current server MapList is empty")
+            for m in live_maps:
+                entries_to_save.append(
+                    {
+                        "map_id": m["map_id"],
+                        "map_name": m["map_name"],
+                        "gamemode": m["gamemode"],
+                        "gamemode_label": m["gamemode_label"],
+                        "rounds": int(m["rounds"]),
+                    }
+                )
+
+        preset = store.save_maplist_preset(
+            name=body.name,
+            description=body.description,
+            created_by=admin,
+            entries=entries_to_save,
+        )
+        store.log_admin_action(
+            admin,
+            "maplist.preset.save",
+            f"name={preset['name']} count={len(entries_to_save)}",
+        )
+        return {"ok": True, "preset": preset}
+
+    @app.delete("/api/admin/maplist/presets/{preset_id}")
+    def admin_delete_maplist_preset(
+        preset_id: int,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        existing = store.get_maplist_preset(preset_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="MapList preset not found")
+        store.delete_maplist_preset(preset_id)
+        store.log_admin_action(
+            admin,
+            "maplist.preset.delete",
+            f"id={preset_id} name={existing['name']} (created_by={existing['created_by']})",
+        )
+        return {"ok": True, "id": preset_id}
+
+    @app.post("/api/admin/maplist/presets/{preset_id}/apply")
+    def admin_apply_maplist_preset(
+        preset_id: int,
+        body: MapListPresetApplyRequest,
+        admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        preset = store.get_maplist_preset(preset_id)
+        if preset is None:
+            raise HTTPException(status_code=404, detail="MapList preset not found")
+        entries = preset.get("entries") or []
+        if not entries:
+            raise HTTPException(status_code=400, detail="Preset has no map entries")
+
+        commands: list[list[str]] = [["mapList.clear"]]
+        for entry in entries:
+            commands.append(
+                [
+                    "mapList.add",
+                    str(entry["map_id"]),
+                    str(entry["gamemode"]),
+                    str(int(entry.get("rounds", 1))),
+                ]
+            )
+        commands.append(["mapList.save"])
+        if body.switch_now:
+            commands.append(["mapList.setNextMapIndex", "0"])
+            commands.append(["mapList.runNextRound"])
+
+        try:
+            responses = rcon.execute_batch(commands)
+        except RconError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+        for cmd, resp in zip(commands, responses):
+            if cmd[0] in ("mapList.clear", "mapList.add") and (not resp or resp[0] != "OK"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"RCON rejected {cmd[0]}: {' '.join(resp)}",
+                )
+
+        store.log_admin_action(
+            admin,
+            "maplist.preset.apply",
+            f"name={preset['name']} count={len(entries)} switch_now={body.switch_now}",
+        )
+        collector.poll_once()
+        return {"ok": True, "preset": preset["name"], "count": len(entries), "switch_now": body.switch_now}
 
     @app.post("/api/admin/player/kill")
     def admin_kill_player(body: PlayerActionRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:

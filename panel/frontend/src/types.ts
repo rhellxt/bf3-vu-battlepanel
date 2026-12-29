@@ -318,8 +318,26 @@ export interface BanEntry {
 }
 
 export interface MapsCatalogResponse {
-  maps: { id: string; name: string }[]
-  gamemodes: { id: string; label: string }[]
+  maps: { id: string; name: string; modes: string[] }[]
+  gamemodes: { id: string; label: string; maps: string[] }[]
+}
+
+export interface MapListPresetItem {
+  map_id: string
+  map_name?: string
+  gamemode: string
+  gamemode_label?: string
+  rounds: number
+}
+
+export interface MapListPreset {
+  id: number
+  name: string
+  description: string
+  created_by: string
+  created_at: string
+  updated_at: string
+  entries: MapListPresetItem[]
 }
 
 export interface FunBotsConfigResponse {
