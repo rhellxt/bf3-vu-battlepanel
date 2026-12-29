@@ -76,6 +76,13 @@ def test_kill_events_populate_profile_weapons_streaks_and_rivalries(tmp_path: Pa
     assert alpha["favorite_victim"] == {"name": "Bravo", "kills": 2}
     assert alpha["nemesis"] == {"name": "Bravo", "kills": 1}
 
+    # Monthly ranking must track human-vs-human PvP kills/deaths separately from bot kills/deaths
+    monthly = {r["name"]: r for r in store.get_monthly_rankings()}
+    assert monthly["Alpha"]["pvp_kills"] == 2
+    assert monthly["Alpha"]["pvp_deaths"] == 1
+    assert monthly["Bravo"]["pvp_kills"] == 1
+    assert monthly["Bravo"]["pvp_deaths"] == 2
+
     weapons_by_id = {w["weapon_id"]: w for w in alpha["weapons"]}
     assert weapons_by_id["M16A4"]["kills"] == 1
     assert weapons_by_id["M16A4"]["headshots"] == 1

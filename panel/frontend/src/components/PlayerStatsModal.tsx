@@ -141,17 +141,20 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
 
           {!loading && profile && combat && (
             <>
-              {/* Combat KPI Grid */}
+              {/* Combat KPI Grid (Human-vs-Human PvP) */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
-                  <div className="text-[10px] font-semibold text-slate-400 uppercase">K/D</div>
+                <div
+                  className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
+                  title={isPt ? 'Apenas humano × humano (sem bots)' : 'Human vs human only (no bots)'}
+                >
+                  <div className="text-[10px] font-semibold text-cyan-400/90 uppercase">K/D PvP</div>
                   <div className="mt-0.5 font-mono text-lg font-bold text-cyan-300">
                     {combat.kd.toFixed(2)}
                   </div>
                 </div>
                 <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
-                    {isPt ? 'Abates' : 'Kills'}
+                    {isPt ? 'Abates PvP' : 'PvP Kills'}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold text-white">
                     {combat.kills.toLocaleString(locale)}
@@ -159,7 +162,7 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                 </div>
                 <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
-                    {isPt ? 'Mortes' : 'Deaths'}
+                    {isPt ? 'Mortes PvP' : 'PvP Deaths'}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold text-slate-300">
                     {combat.deaths.toLocaleString(locale)}
@@ -220,6 +223,13 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                       <span>
                         {isPt ? 'Tempo' : 'Time'}:{' '}
                         <strong className="text-white">{fmtPlaytime(monthly.play_seconds)}</strong>
+                      </span>
+                      <span className="col-span-2 border-t border-[#182b3c] pt-1 text-[11px] text-slate-400">
+                        {isPt ? 'K/D Geral (c/ bots): ' : 'Overall K/D (w/ bots): '}
+                        <strong className="text-slate-200">
+                          {monthly.kills}/{monthly.deaths} (
+                          {(monthly.kills / Math.max(1, monthly.deaths)).toFixed(2)})
+                        </strong>
                       </span>
                     </div>
                   ) : (

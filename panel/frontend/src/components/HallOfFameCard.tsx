@@ -95,9 +95,13 @@ export function HallOfFameCard({
               </span>
             </div>
 
-            <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-slate-400">
               <span>
-                K/D: {currentLeader.kills}/{currentLeader.deaths} · SPM {currentLeader.spm}
+                <span className="text-cyan-300">
+                  PvP {currentLeader.pvp_kills ?? 0}/{currentLeader.pvp_deaths ?? 0}
+                </span>{' '}
+                · {pt ? 'Geral' : 'Total'} {currentLeader.kills}/{currentLeader.deaths} · SPM{' '}
+                {currentLeader.spm}
               </span>
               <span>
                 {currentLeader.wins} {pt ? 'vitórias' : 'wins'}

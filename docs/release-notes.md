@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Dual K/D Tracking (PvP vs Overall with Bots):** Added `pvp_kills` and `pvp_deaths` columns
+  to `monthly_stats` (auto-migrated from `player.onKill` human-vs-human events) and displayed both
+  **PvP K/D (no bots)** and **Overall K/D (with bots)** consistently across the Monthly Ranking
+  table, Dashboard Hall of Fame card, and Player Combat Dossier modal.
 - **Dynamic Open Graph & Page Titles:** Injected route-aware `<title>` and Open Graph / Twitter
   meta tags server-side in `serve_spa()` (plus matching client-side `document.title`) so shared
   links in WhatsApp/Discord/Telegram render rich previews for Player Combat Dossiers

@@ -139,6 +139,19 @@ class RankingStore:
                 );
                 """
             )
+            # Idempotent schema migration for monthly PvP K/D tracking
+            cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(monthly_stats)").fetchall()
+            }
+            if "pvp_kills" not in cols:
+                conn.execute(
+                    "ALTER TABLE monthly_stats ADD COLUMN pvp_kills INTEGER NOT NULL DEFAULT 0"
+                )
+            if "pvp_deaths" not in cols:
+                conn.execute(
+                    "ALTER TABLE monthly_stats ADD COLUMN pvp_deaths INTEGER NOT NULL DEFAULT 0"
+                )
 
     def add_player_delta(
         self,
@@ -186,7 +199,8 @@ class RankingStore:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT player_key, player_name, kills, deaths, score, play_seconds, wins, last_seen
+                SELECT player_key, player_name, kills, deaths, pvp_kills, pvp_deaths,
+                       score, play_seconds, wins, last_seen
                 FROM monthly_stats
                 WHERE month = ?
                 ORDER BY score DESC, kills DESC, player_name ASC
@@ -205,6 +219,8 @@ class RankingStore:
                     "name": row["player_name"],
                     "kills": row["kills"],
                     "deaths": row["deaths"],
+                    "pvp_kills": int(row["pvp_kills"]),
+                    "pvp_deaths": int(row["pvp_deaths"]),
                     "score": row["score"],
                     "spm": spm,
                     "wins": row["wins"],
@@ -439,7 +455,7 @@ class RankingStore:
                     ),
                 )
 
-                # Human-vs-human rivalry tracking
+                # Human-vs-human rivalry & monthly PvP kills tracking
                 if victim_name and not victim_is_bot:
                     v_key = victim_name.strip().lower()
                     conn.execute(
@@ -455,6 +471,29 @@ class RankingStore:
                         """,
                         (k_key, killer_name, v_key, victim_name),
                     )
+                    month = current_month_key()
+                    cur = conn.execute(
+                        """
+                        UPDATE monthly_stats
+                        SET pvp_kills = pvp_kills + 1, last_seen = ?
+                        WHERE month = ? AND lower(player_name) = ?
+                        """,
+                        (now_iso, month, k_key),
+                    )
+                    if cur.rowcount == 0:
+                        conn.execute(
+                            """
+                            INSERT INTO monthly_stats (
+                                month, player_key, player_name, kills, deaths,
+                                pvp_kills, pvp_deaths, score, play_seconds, wins, last_seen
+                            )
+                            VALUES (?, ?, ?, 0, 0, 1, 0, 0, 0, 0, ?)
+                            ON CONFLICT(month, player_key) DO UPDATE SET
+                                pvp_kills = pvp_kills + 1,
+                                last_seen = excluded.last_seen
+                            """,
+                            (month, k_key, killer_name, now_iso),
+                        )
 
             # Record victim death (human-vs-human PvP only; deaths to bots are excluded from PvP K/D)
             if victim_name and not victim_is_bot and not killer_is_bot:
@@ -473,6 +512,29 @@ class RankingStore:
                     """,
                     (v_key, victim_name, now_iso),
                 )
+                month = current_month_key()
+                cur = conn.execute(
+                    """
+                    UPDATE monthly_stats
+                    SET pvp_deaths = pvp_deaths + 1, last_seen = ?
+                    WHERE month = ? AND lower(player_name) = ?
+                    """,
+                    (now_iso, month, v_key),
+                )
+                if cur.rowcount == 0:
+                    conn.execute(
+                        """
+                        INSERT INTO monthly_stats (
+                            month, player_key, player_name, kills, deaths,
+                            pvp_kills, pvp_deaths, score, play_seconds, wins, last_seen
+                        )
+                        VALUES (?, ?, ?, 0, 0, 0, 1, 0, 0, 0, ?)
+                        ON CONFLICT(month, player_key) DO UPDATE SET
+                            pvp_deaths = pvp_deaths + 1,
+                            last_seen = excluded.last_seen
+                        """,
+                        (month, v_key, victim_name, now_iso),
+                    )
 
         return {
             "timestamp": now_iso,
@@ -499,7 +561,8 @@ class RankingStore:
 
             monthly = conn.execute(
                 """
-                SELECT player_name, kills, deaths, score, play_seconds, wins, last_seen
+                SELECT player_name, kills, deaths, pvp_kills, pvp_deaths,
+                       score, play_seconds, wins, last_seen
                 FROM monthly_stats
                 WHERE month = ? AND lower(player_name) = ?
                 ORDER BY score DESC LIMIT 1
@@ -579,6 +642,8 @@ class RankingStore:
                 "month": target_month,
                 "kills": int(monthly["kills"]),
                 "deaths": int(monthly["deaths"]),
+                "pvp_kills": int(monthly["pvp_kills"]),
+                "pvp_deaths": int(monthly["pvp_deaths"]),
                 "score": int(monthly["score"]),
                 "spm": round(monthly["score"] / play_min) if monthly["play_seconds"] > 0 else 0,
                 "wins": int(monthly["wins"]),

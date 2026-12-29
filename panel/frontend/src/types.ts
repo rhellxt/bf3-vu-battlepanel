@@ -87,6 +87,8 @@ export interface RankingEntry {
   name: string
   kills: number
   deaths: number
+  pvp_kills?: number
+  pvp_deaths?: number
   score: number
   spm: number
   wins: number
@@ -201,6 +203,8 @@ export interface PlayerProfileResponse {
     month: string
     kills: number
     deaths: number
+    pvp_kills?: number
+    pvp_deaths?: number
     score: number
     spm: number
     wins: number

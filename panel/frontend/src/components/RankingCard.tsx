@@ -149,7 +149,18 @@ export function RankingCard({
                   <th className="whitespace-nowrap py-1.5 pl-2 pr-1">#</th>
                   <th className="px-1.5 py-1.5">{t.colPlayer}</th>
                   <th className="whitespace-nowrap px-1.5 py-1.5 text-right">{t.colRankScore}</th>
-                  <th className="whitespace-nowrap px-1.5 py-1.5 text-right">{t.colRankKD}</th>
+                  <th
+                    className="whitespace-nowrap px-1.5 py-1.5 text-right text-cyan-300/90"
+                    title={pt ? 'Humano × Humano (sem bots)' : 'Human vs Human (no bots)'}
+                  >
+                    {pt ? 'K/D PvP' : 'PvP K/D'}
+                  </th>
+                  <th
+                    className="whitespace-nowrap px-1.5 py-1.5 text-right"
+                    title={pt ? 'Placar geral (com bots)' : 'Overall scoreboard (incl. bots)'}
+                  >
+                    {pt ? 'K/D GERAL' : 'TOTAL K/D'}
+                  </th>
                   <th className="whitespace-nowrap px-1.5 py-1.5 text-right">{t.colRankSPM}</th>
                   <th className="whitespace-nowrap py-1.5 pl-1.5 pr-2 text-right">{t.colRankWins}</th>
                 </tr>
@@ -157,7 +168,7 @@ export function RankingCard({
               <tbody className="divide-y divide-[#142535]/70">
                 {entries.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-xs text-slate-500">
+                    <td colSpan={7} className="py-10 text-center text-xs text-slate-500">
                       {t.rankingEmpty}
                     </td>
                   </tr>
@@ -199,7 +210,16 @@ export function RankingCard({
                         <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono font-semibold tabular-nums text-white">
                           {row.score.toLocaleString(locale)}
                         </td>
-                        <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono tabular-nums text-slate-300">
+                        <td
+                          className="whitespace-nowrap px-1.5 py-2 text-right font-mono tabular-nums text-cyan-300"
+                          title={pt ? 'Humano × Humano (sem bots)' : 'Human vs Human (no bots)'}
+                        >
+                          {row.pvp_kills ?? 0}/{row.pvp_deaths ?? 0}
+                        </td>
+                        <td
+                          className="whitespace-nowrap px-1.5 py-2 text-right font-mono tabular-nums text-slate-300"
+                          title={pt ? 'Placar geral (com bots)' : 'Overall scoreboard (incl. bots)'}
+                        >
                           {row.kills}/{row.deaths}
                         </td>
                         <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono tabular-nums text-slate-300">
