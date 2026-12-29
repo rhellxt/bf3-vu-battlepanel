@@ -501,8 +501,10 @@ def test_dynamic_spa_meta_and_open_graph_tags(tmp_path: Path, monkeypatch: Any) 
     assert res_report.status_code == 200
     assert f"Battle Report #{report_id}: Grand Bazaar (Conquest Small)" in res_report.text
     assert "Vitória RU (0 × 78)" in res_report.text
-    assert "https://cdn.gametools.network/maps/bf3/MP_001.webp" in res_report.text
+    assert "/og-icon.png" in res_report.text
+    assert 'property="og:image:type" content="image/png"' in res_report.text
 
     res_rank = client.get("/ranking")
     assert res_rank.status_code == 200
     assert "Ranking Mensal — BF3 SOROCABA GAMERS" in res_rank.text
+    assert "/og-icon.png" in res_rank.text

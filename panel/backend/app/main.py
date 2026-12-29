@@ -1293,8 +1293,8 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
         index_html = os.path.join(static_dir, "index.html")
 
-        def _build_spa_meta(path: str) -> tuple[str, str, str]:
-            """Build dynamic (title, description, image_url) for HTML & Open Graph link previews."""
+        def _build_spa_meta(path: str, origin: str) -> tuple[str, str, str, str]:
+            """Build dynamic (site_name, title, description, image_url) for HTML & Open Graph previews."""
             overrides = store.get_panel_settings()
             site_title = str(overrides.get("title") or cfg.server_title or "BF3 VU BattlePanel").strip()
             site_subtitle = str(overrides.get("subtitle") or cfg.server_subtitle or "").strip()
@@ -1304,10 +1304,9 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             snap = collector.get_snapshot()
             server = snap.get("server") if isinstance(snap, dict) else None
             server = server if isinstance(server, dict) else {}
-            map_id = str(server.get("map_id") or "")
             map_name = str(server.get("map_name") or "")
             mode_label = str(server.get("gamemode_label") or "")
-            default_img = f"https://cdn.gametools.network/maps/bf3/{map_id}.webp" if map_id else ""
+            icon_img = f"{origin}/og-icon.png" if origin else "/og-icon.png"
 
             if len(parts) >= 2 and parts[0].lower() == "players":
                 raw_name = unquote(parts[1]).strip()
@@ -1329,15 +1328,13 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 if combat.get("kills") or combat.get("deaths"):
                     bits.append(f"PvP K/D {combat['kd']:.2f} ({combat['kills']}K/{combat['deaths']}D)")
                 if combat.get("bot_kills"):
-                    bits.append(
-                        f"+{combat['bot_kills']} bots"
-                    )
+                    bits.append(f"+{combat['bot_kills']} bots")
                 desc = " · ".join(bits) if bits else (
                     f"Estatísticas, arsenal e histórico de combate de {pname} em {site_title}."
                     if is_pt
                     else f"Combat statistics, weapon arsenal, and match history for {pname} on {site_title}."
                 )
-                return title, desc, default_img
+                return site_title, title, desc, icon_img
 
             if len(parts) >= 2 and parts[0].lower() == "reports":
                 try:
@@ -1356,12 +1353,12 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                     mins = max(1, round(int(report["duration_seconds"]) / 60))
                     mvp = f" · MVP: {report['mvp_name']} ({report['mvp_score']} pts)" if report["mvp_name"] else ""
                     desc = f"{winner} ({report['us_tickets']} × {report['ru_tickets']}){mvp} · {mins}m"
-                    r_img = f"https://cdn.gametools.network/maps/bf3/{report['map_id']}.webp" if report["map_id"] else default_img
-                    return title, desc, r_img
+                    return site_title, title, desc, icon_img
                 return (
+                    site_title,
                     f"Battle Report #{parts[1]} — {site_title}",
                     "Relatório completo de partida." if is_pt else "Complete match battle report.",
-                    default_img,
+                    icon_img,
                 )
 
             section_map: dict[str, tuple[str, str]] = (
@@ -1389,7 +1386,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             )
             if parts and parts[0].lower() in section_map:
                 sec_title, sec_desc = section_map[parts[0].lower()]
-                return f"{sec_title} — {site_title}", sec_desc, default_img
+                return site_title, f"{sec_title} — {site_title}", sec_desc, icon_img
 
             live_desc = site_subtitle or "Battlefield 3: Venice Unleashed"
             if snap.get("online") and map_name:
@@ -1400,10 +1397,10 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                     if is_pt
                     else f"Online · {map_name} ({mode_label}) · {humans}/{max_p} players"
                 )
-            return f"{site_title} — Venice Unleashed", live_desc, default_img
+            return site_title, f"{site_title} — Venice Unleashed", live_desc, icon_img
 
         @app.get("/{full_path:path}")
-        def serve_spa(full_path: str) -> Response:
+        def serve_spa(full_path: str, request: Request) -> Response:
             if full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="Not found")
             candidate = os.path.join(static_dir, full_path)
@@ -1413,23 +1410,33 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 try:
                     with open(index_html, "r", encoding="utf-8") as fh:
                         raw_html = fh.read()
-                    page_title, page_desc, page_img = _build_spa_meta(full_path)
+                    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+                    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+                    origin = f"{proto}://{host}" if host else ""
+                    canonical_url = f"{origin}/{full_path.lstrip('/')}" if origin else ""
+                    site_name, page_title, page_desc, page_img = _build_spa_meta(full_path, origin)
+                    esc_site = html.escape(site_name, quote=True)
                     esc_title = html.escape(page_title, quote=True)
                     esc_desc = html.escape(page_desc, quote=True)
+                    esc_img = html.escape(page_img, quote=True)
                     meta_lines = [
                         f"<title>{esc_title}</title>",
                         f'<meta name="description" content="{esc_desc}" />',
                         '<meta property="og:type" content="website" />',
+                        f'<meta property="og:site_name" content="{esc_site}" />',
                         f'<meta property="og:title" content="{esc_title}" />',
                         f'<meta property="og:description" content="{esc_desc}" />',
-                        '<meta name="twitter:card" content="summary_large_image" />',
+                        f'<meta property="og:image" content="{esc_img}" />',
+                        '<meta property="og:image:type" content="image/png" />',
+                        '<meta property="og:image:width" content="512" />',
+                        '<meta property="og:image:height" content="512" />',
+                        '<meta name="twitter:card" content="summary" />',
                         f'<meta name="twitter:title" content="{esc_title}" />',
                         f'<meta name="twitter:description" content="{esc_desc}" />',
+                        f'<meta name="twitter:image" content="{esc_img}" />',
                     ]
-                    if page_img:
-                        esc_img = html.escape(page_img, quote=True)
-                        meta_lines.append(f'<meta property="og:image" content="{esc_img}" />')
-                        meta_lines.append(f'<meta name="twitter:image" content="{esc_img}" />')
+                    if canonical_url:
+                        meta_lines.append(f'<meta property="og:url" content="{html.escape(canonical_url, quote=True)}" />')
                     injected = raw_html.replace(
                         "<title>BF3 VU BattlePanel</title>",
                         "\n    ".join(meta_lines),
