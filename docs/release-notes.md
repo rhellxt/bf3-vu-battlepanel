@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Dashboard Layout & Mobile Responsiveness:** Moved Live Kill Feed & Chat exclusively to the
+  Scoreboard tab, replaced the Dashboard's monthly ranking table with a clickable **Hall of Fame**
+  summary card (opening Monthly Ranking on click and Player Combat Dossier when clicking a
+  nickname), and fixed mobile horizontal overflow/clipping in the Dashboard grid.
 - **Live Kill Feed & Chat + Admin BanList & MapList Manager:** Added `player.onChat` capture to the
   persistent RCON event listener, a unified `GET /api/live-feed` endpoint, and a live Kill Feed &
   Chat card on Dashboard and Scoreboard. Added full admin UI and RCON endpoints for listing/unbanning

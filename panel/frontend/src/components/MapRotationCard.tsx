@@ -54,7 +54,7 @@ export function MapRotationCard({
   }
 
   return (
-    <section className="hud-card flex flex-col rounded-lg p-4">
+    <section className="hud-card min-w-0 flex flex-col rounded-lg p-4">
       <div className="flex items-center justify-between">
         <h2 className="hud-title text-sm font-bold text-slate-100">{t.mapRotationTitle}</h2>
         <span className="font-mono text-[11px] text-slate-400">{t.mapCount(mapList.length)}</span>

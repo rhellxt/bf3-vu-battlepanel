@@ -65,8 +65,8 @@ export function RankingCard({
   }
 
   return (
-    <div className={showChampions ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]' : ''}>
-      <section className="hud-card flex flex-col justify-between rounded-lg p-4">
+    <div className={showChampions ? 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]' : 'min-w-0'}>
+      <section className="hud-card min-w-0 flex flex-col justify-between rounded-lg p-4">
         <div>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>

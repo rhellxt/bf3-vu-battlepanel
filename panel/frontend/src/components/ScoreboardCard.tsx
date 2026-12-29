@@ -190,7 +190,7 @@ export function ScoreboardCard({
   const topScoreRU = ruPlayers[0]?.score ?? -1
 
   return (
-    <section className="hud-card flex flex-col justify-between rounded-lg p-4">
+    <section className="hud-card min-w-0 flex flex-col justify-between rounded-lg p-4">
       <div>
         <div className="flex items-center justify-between">
           <h2 className="hud-title text-sm font-bold text-slate-100">{t.scoreboardTitle}</h2>

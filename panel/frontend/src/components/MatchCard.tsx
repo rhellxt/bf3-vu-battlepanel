@@ -52,7 +52,7 @@ export function MatchCard({ status, t }: MatchCardProps) {
     mapId && !imgFailed ? `https://cdn.gametools.network/maps/bf3/${encodeURIComponent(mapId)}.webp` : null
 
   return (
-    <section className="hud-card rounded-lg p-4">
+    <section className="hud-card min-w-0 rounded-lg p-4">
       <h2 className="hud-title text-sm font-bold text-slate-100">{t.matchTitle}</h2>
 
       {/* Tactical Map Banner with Official Artwork + Radar Overlay */}
