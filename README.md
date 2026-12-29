@@ -1,8 +1,12 @@
-# BF3 VU BattlePanel
+<p align="center">
+  <img src="panel/frontend/public/favicon.svg" alt="BF3 VU BattlePanel Logo" width="84" />
+</p>
 
-A lightweight, self-hosted, **whitelabel** web status dashboard and Frostbite 2 RCON admin panel
-for **Battlefield 3: Venice Unleashed (VU)** dedicated servers, built as a companion to
-[Pelican Panel](https://pelican.dev/).
+<h1 align="center">BF3 VU BattlePanel</h1>
+
+<p align="center">
+  A lightweight, self-hosted, <strong>whitelabel</strong> Tactical HUD status dashboard, Battlelog-style combat tracker, and Frostbite 2 RCON admin panel for <strong>Battlefield 3: Venice Unleashed (VU)</strong> dedicated servers — built as a companion to <a href="https://pelican.dev/">Pelican Panel</a>.
+</p>
 
 Packaged as a **single Docker container** (FastAPI + SQLite + React/Vite/Tailwind) with zero
 external database dependencies.
@@ -25,7 +29,7 @@ external database dependencies.
     Melee/Dogtag kills, Favorite Victim, and Nemesis (human vs. bot kills separated).
 - **Role-Based Admin Mode (`superadmin` vs `admin`):**
   - HMAC-signed `HttpOnly` cookie sessions with login rate limiting and PBKDF2-SHA256 password hashing.
-  - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell`, player move/kill/kick/ban, and audit log.
+  - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell` (plus optional fullscreen **Big Yell** via `BetterIngameAdmin` RCON bridge), player move/kill/kick/ban, self-service password change, and audit log.
   - **`superadmin`:** full access to Branding & Rules editor, 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, and an explicit BF3 Server Restart button (with online-player warning modal).
 
 ## Quick Start (Docker Compose)

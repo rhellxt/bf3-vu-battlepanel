@@ -4,6 +4,16 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Branding & UI Polish:** Added a custom tactical Dog Tag SVG emblem (`BattlePanelLogo` and
+  `/favicon.svg`), reorganized the header (match KPIs centered; server online status, uptime,
+  locale, and auth controls on the right), formatted round timers as `HH:MM:SS` when exceeding 1
+  hour, and prevented K/D line wrapping in the Monthly Ranking table.
+- **Public Privacy:** Restricted server join address (`join_address`) and `vu.Fps` server engine
+  telemetry to authenticated admin sessions in both `/api/status` and the UI.
+- **Admin Self-Service & Big Yell:** Added a `POST /api/auth/change-password` endpoint and
+  `Change Password` tab for all admins (`admin` and `superadmin`), plus support for fullscreen
+  **Big Yell** (`bia.bigYell`) announcements with configurable duration alongside `admin.say` and
+  `admin.yell`.
 - **Map Artwork Banner:** Display official BF3 map artwork (WebP via GameTools CDN with automatic
   tactical gradient fallback) inside the Current Match card.
 - **Player Onboarding Guide:** Added a bilingual (`EN` / `PT-BR`) `GUIA` / `HOW TO PLAY` tab

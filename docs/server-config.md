@@ -91,4 +91,30 @@ BF3 VU exposes the standard Frostbite 2 binary TCP protocol on port `47200/tcp`:
     `mapList.restartRound` — map control.
   - `admin.say <message> <players>` / `admin.yell <message> [duration] [players]` — in-game chat and
     center-screen announcements.
+  - `bia.bigYell <message> [duration] [from]` *(optional `BetterIngameAdmin` RCON bridge)* — triggers
+    the mod's fullscreen `BiaBigYell` WebUI overlay from the web panel.
   - `admin.kickPlayer` / `admin.movePlayer` / `admin.killPlayer` / `banList.add` — player moderation.
+
+### Optional `BetterIngameAdmin` Fullscreen Big Yell RCON Bridge
+
+To enable the **Fullscreen (Big Yell)** option in BattlePanel, add `self:RegisterBigYellRcon()` next
+to `self:RegisterEorRcon()` in `Admin/Mods/BetterIngameAdmin/ext/Server/BiaManager.lua` and define
+the method before `return BiaManager()`:
+
+```lua
+function BiaManager:RegisterBigYellRcon()
+	pcall(function()
+		RCON:RegisterCommand('bia.bigYell', RemoteCommandFlag.RequiresLogin, function(p_Command, p_Args, p_LoggedIn)
+			if p_Args == nil or p_Args[1] == nil or p_Args[1] == '' then
+				return { 'InvalidArguments' }
+			end
+			local s_Text = tostring(p_Args[1])
+			local s_Seconds = math.max(1, math.min(30, tonumber(p_Args[2]) or BIGYELL_SECONDS))
+			local s_From = (p_Args[3] ~= nil and p_Args[3] ~= '') and tostring(p_Args[3]) or 'Admin'
+			NetEvents:Broadcast('BiaBigYell', { text = s_Text, from = s_From, seconds = s_Seconds })
+			self:Log(s_From, s_From .. ' BIG-yelled (RCON): ' .. s_Text)
+			return { 'OK' }
+		end)
+	end)
+end
+```
