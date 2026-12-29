@@ -4,10 +4,11 @@ import type { ServerStatus } from '../types'
 
 interface RulesViewProps {
   status: ServerStatus | null
+  isAdmin: boolean
   t: Messages
 }
 
-export function RulesView({ status, t }: RulesViewProps) {
+export function RulesView({ status, isAdmin, t }: RulesViewProps) {
   const meta = status?.meta
   const rules = meta?.rules && meta.rules.length > 0 ? meta.rules : t.rulesDefaultList
   const modsLabel =
@@ -41,13 +42,15 @@ export function RulesView({ status, t }: RulesViewProps) {
             <dt className="text-slate-400">{t.specTickrate}</dt>
             <dd className="font-mono text-cyan-300">
               {meta?.tickrate ?? '60Hz'}
-              {meta?.fps != null ? ` · ${meta.fps} FPS` : ''}
+              {isAdmin && meta?.fps != null ? ` · ${meta.fps} FPS` : ''}
             </dd>
           </div>
-          <div className="flex justify-between border-b border-[#182b3c] pb-1.5">
-            <dt className="text-slate-400">{t.specAddress}</dt>
-            <dd className="font-mono text-white">{meta?.join_address ?? '—'}</dd>
-          </div>
+          {isAdmin && meta?.join_address && (
+            <div className="flex justify-between border-b border-[#182b3c] pb-1.5">
+              <dt className="text-slate-400">{t.specAddress}</dt>
+              <dd className="font-mono text-white">{meta.join_address}</dd>
+            </div>
+          )}
           <div className="flex justify-between gap-4">
             <dt className="shrink-0 text-slate-400">{t.specMods}</dt>
             <dd className="text-right font-mono text-slate-200">{modsLabel}</dd>

@@ -345,7 +345,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'rules' && <RulesView status={status} t={t} />}
+        {activeTab === 'rules' && <RulesView status={status} isAdmin={auth.authenticated} t={t} />}
 
         {activeTab === 'guide' && <GuideView status={status} locale={locale} />}
 

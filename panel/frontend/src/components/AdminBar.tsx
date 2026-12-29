@@ -8,7 +8,7 @@ interface AdminBarProps {
   locale: Locale
   t: Messages
   onSendMessage: (payload: {
-    kind: 'say' | 'yell'
+    kind: 'say' | 'yell' | 'bigyell'
     message: string
     target: 'all' | 'team' | 'player'
     target_value?: string
@@ -34,9 +34,10 @@ export function AdminBar({
   onRawRcon,
   auditEntries = [],
 }: AdminBarProps) {
-  const [kind, setKind] = useState<'say' | 'yell'>('say')
+  const [kind, setKind] = useState<'say' | 'yell' | 'bigyell'>('say')
   const [target, setTarget] = useState<'all' | 'team' | 'player'>('all')
   const [targetValue, setTargetValue] = useState('')
+  const [duration, setDuration] = useState(6)
   const [message, setMessage] = useState('')
 
   const [rawCmd, setRawCmd] = useState('')
@@ -48,9 +49,9 @@ export function AdminBar({
     await onSendMessage({
       kind,
       message: message.trim(),
-      target,
-      target_value: target === 'all' ? undefined : targetValue.trim(),
-      duration: 10,
+      target: kind === 'bigyell' ? 'all' : target,
+      target_value: kind === 'bigyell' || target === 'all' ? undefined : targetValue.trim(),
+      duration: kind === 'bigyell' ? Math.max(1, Math.min(30, duration || 6)) : 10,
     })
     setMessage('')
   }
@@ -95,34 +96,52 @@ export function AdminBar({
         <form onSubmit={handleSend} className="mt-3 flex flex-wrap items-center gap-2">
           <select
             value={kind}
-            onChange={(e) => setKind(e.target.value as 'say' | 'yell')}
+            onChange={(e) => setKind(e.target.value as 'say' | 'yell' | 'bigyell')}
             className="rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-cyan-400"
           >
             <option value="say">{t.adminKindSay}</option>
             <option value="yell">{t.adminKindYell}</option>
+            <option value="bigyell">{t.adminKindBigYell}</option>
           </select>
 
-          <select
-            value={target}
-            onChange={(e) => setTarget(e.target.value as 'all' | 'team' | 'player')}
-            className="rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-cyan-400"
-          >
-            <option value="all">{t.adminTargetAll}</option>
-            <option value="team">{t.adminTargetTeam}</option>
-            <option value="player">{t.adminTargetPlayer}</option>
-          </select>
+          {kind === 'bigyell' ? (
+            <label className="inline-flex items-center gap-1.5 rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-slate-400">
+              <span>{locale === 'pt-BR' ? 'Duração:' : 'Duration:'}</span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={duration}
+                onChange={(e) => setDuration(Number(e.target.value) || 6)}
+                className="w-10 bg-transparent text-center font-mono text-white outline-none"
+              />
+              <span>s</span>
+            </label>
+          ) : (
+            <>
+              <select
+                value={target}
+                onChange={(e) => setTarget(e.target.value as 'all' | 'team' | 'player')}
+                className="rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-cyan-400"
+              >
+                <option value="all">{t.adminTargetAll}</option>
+                <option value="team">{t.adminTargetTeam}</option>
+                <option value="player">{t.adminTargetPlayer}</option>
+              </select>
 
-          {target !== 'all' && (
-            <input
-              type="text"
-              value={targetValue}
-              onChange={(e) => setTargetValue(e.target.value)}
-              placeholder={
-                target === 'team' ? t.adminTargetTeamPlaceholder : t.adminTargetPlayerPlaceholder
-              }
-              required
-              className="w-36 rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
-            />
+              {target !== 'all' && (
+                <input
+                  type="text"
+                  value={targetValue}
+                  onChange={(e) => setTargetValue(e.target.value)}
+                  placeholder={
+                    target === 'team' ? t.adminTargetTeamPlaceholder : t.adminTargetPlayerPlaceholder
+                  }
+                  required
+                  className="w-36 rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              )}
+            </>
           )}
 
           <input

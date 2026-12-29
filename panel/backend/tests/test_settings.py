@@ -36,6 +36,17 @@ def test_admin_users_crud(tmp_path: Path) -> None:
     assert store.get_user("mod1") is None
 
 
+def test_admin_user_password_update(tmp_path: Path) -> None:
+    store = RankingStore(str(tmp_path / "users_pw.db"))
+    store.upsert_user("mod1", hash_password("InitialPass1!"), "admin")
+    store.upsert_user("mod1", hash_password("UpdatedPass2!"), "admin")
+    updated = store.get_user("mod1")
+    assert updated is not None
+    assert updated["role"] == "admin"
+    assert verify_password("InitialPass1!", updated["password_hash"]) is False
+    assert verify_password("UpdatedPass2!", updated["password_hash"]) is True
+
+
 def test_panel_settings_roundtrip(tmp_path: Path) -> None:
     store = RankingStore(str(tmp_path / "panel.db"))
     assert store.get_panel_settings() == {}

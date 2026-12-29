@@ -125,6 +125,7 @@ export interface Messages {
   adminNextMap: string
   adminKindSay: string
   adminKindYell: string
+  adminKindBigYell: string
   adminTargetAll: string
   adminTargetTeam: string
   adminTargetPlayer: string
@@ -280,6 +281,7 @@ const EN: Messages = {
   adminNextMap: 'Next Map',
   adminKindSay: 'Chat (say)',
   adminKindYell: 'Screen (yell)',
+  adminKindBigYell: 'Fullscreen (Big Yell)',
   adminTargetAll: 'All',
   adminTargetTeam: 'Team (1=US / 2=RU)',
   adminTargetPlayer: 'Player',
@@ -435,6 +437,7 @@ const PT_BR: Messages = {
   adminNextMap: 'Próximo Mapa',
   adminKindSay: 'Chat (say)',
   adminKindYell: 'Tela (yell)',
+  adminKindBigYell: 'Tela Inteira (Big Yell)',
   adminTargetAll: 'Todos',
   adminTargetTeam: 'Time (1=US / 2=RU)',
   adminTargetPlayer: 'Jogador',

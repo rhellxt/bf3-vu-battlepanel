@@ -19,17 +19,16 @@ interface GuideViewProps {
 
 export function GuideView({ status, locale }: GuideViewProps) {
   const isPt = locale === 'pt-BR'
-  const [copied, setCopied] = useState<'name' | 'addr' | null>(null)
+  const [copied, setCopied] = useState(false)
 
   const serverName = status?.server?.server_name || status?.meta.title || 'BF3 VU Server'
-  const joinAddress = status?.meta.join_address || 'bf3.example.org:7948'
   const tickrate = status?.meta.tickrate || '60Hz'
 
-  const copyText = async (text: string, kind: 'name' | 'addr') => {
+  const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      setCopied(kind)
-      window.setTimeout(() => setCopied((c) => (c === kind ? null : c)), 2000)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
     } catch {
       // ignore clipboard restrictions
     }
@@ -62,27 +61,15 @@ export function GuideView({ status, locale }: GuideViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void copyText(serverName, 'name')}
+              onClick={() => void copyText(serverName)}
               className="inline-flex items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 font-mono text-xs text-cyan-200 transition hover:bg-cyan-500/20"
             >
-              {copied === 'name' ? (
+              {copied ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
               {isPt ? 'Copiar nome:' : 'Copy name:'} <strong className="text-white">{serverName}</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => void copyText(joinAddress, 'addr')}
-              className="inline-flex items-center gap-1.5 rounded border border-[#f26b1d]/40 bg-[#f26b1d]/10 px-3 py-1.5 font-mono text-xs text-orange-200 transition hover:bg-[#f26b1d]/20"
-            >
-              {copied === 'addr' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {joinAddress}
             </button>
           </div>
         </div>

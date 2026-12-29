@@ -106,12 +106,17 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class MapIndexRequest(BaseModel):
     index: int = Field(ge=0, le=500)
 
 
 class MessageRequest(BaseModel):
-    kind: Literal["say", "yell"] = "say"
+    kind: Literal["say", "yell", "bigyell"] = "say"
     message: str = Field(min_length=1, max_length=256)
     target: Literal["all", "team", "player"] = "all"
     target_value: str | None = Field(default=None, max_length=64)
@@ -238,8 +243,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         return {"status": "ok", "bf3_online": bool(snap.get("online"))}
 
     @app.get("/api/status")
-    def get_status() -> dict[str, Any]:
-        return collector.get_snapshot()
+    def get_status(request: Request) -> dict[str, Any]:
+        snap = collector.get_snapshot()
+        if _current_session(request) is None and isinstance(snap.get("meta"), dict):
+            return {**snap, "meta": {**snap["meta"], "join_address": "", "fps": None}}
+        return snap
 
     @app.get("/api/rankings")
     def get_rankings(month: str | None = None, limit: int = 20) -> dict[str, Any]:
@@ -283,16 +291,16 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         auth_user: str | None = None
         auth_role: str | None = None
 
-        # 1. Check primary .env superadmin account
-        if verify_credentials(body.username, body.password, cfg.admin_username, cfg.admin_password):
-            auth_user = cfg.admin_username
-            auth_role = "superadmin"
-        else:
-            # 2. Check SQLite admin_users table
-            db_user = store.get_user(body.username.strip())
-            if db_user and verify_password(body.password, db_user["password_hash"]):
+        # 1. Check SQLite admin_users table first (also honors password overrides for primary superadmin)
+        db_user = store.get_user(body.username.strip())
+        if db_user is not None:
+            if verify_password(body.password, db_user["password_hash"]):
                 auth_user = db_user["username"]
                 auth_role = db_user["role"] if db_user["role"] in {"admin", "superadmin"} else "admin"
+        elif verify_credentials(body.username, body.password, cfg.admin_username, cfg.admin_password):
+            # 2. Fallback to primary .env superadmin account
+            auth_user = cfg.admin_username
+            auth_role = "superadmin"
 
         if not auth_user or not auth_role:
             limiter.record_failure(client_ip)
@@ -316,6 +324,42 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     def auth_logout(response: Response) -> dict[str, Any]:
         response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
         return {"authenticated": False, "username": None, "role": None}
+
+    @app.post("/api/auth/change-password")
+    def auth_change_password(
+        body: ChangePasswordRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        sess = _current_session(request)
+        if not sess:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Admin authentication required",
+            )
+        username, role = sess
+        db_user = store.get_user(username)
+        if db_user is not None:
+            valid = verify_password(body.current_password, db_user["password_hash"])
+            effective_username = db_user["username"]
+            effective_role = db_user["role"] if db_user["role"] in {"admin", "superadmin"} else role
+        elif username.lower() == cfg.admin_username.lower():
+            valid = verify_credentials(username, body.current_password, cfg.admin_username, cfg.admin_password)
+            effective_username = cfg.admin_username
+            effective_role = "superadmin"
+        else:
+            valid = False
+            effective_username = username
+            effective_role = role
+
+        if not valid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Current password is incorrect",
+            )
+
+        store.upsert_user(effective_username, hash_password(body.new_password), effective_role)
+        store.log_admin_action(effective_username, "auth.change_password", "updated own password")
+        return {"ok": True}
 
     # --- Admin RCON endpoints ---
 
@@ -350,6 +394,13 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
     @app.post("/api/admin/message")
     def admin_send_message(body: MessageRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        if body.kind == "bigyell":
+            dur = min(body.duration, 30)
+            words = ["bia.bigYell", body.message, str(dur), admin]
+            run_rcon_or_502(*words)
+            store.log_admin_action(admin, "message.bigyell", f"duration={dur}s msg={body.message}")
+            return {"ok": True}
+
         if body.target == "all":
             target_args = ["all"]
         elif body.target == "team":
@@ -674,6 +725,8 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             }
         ]
         for u in store.list_users():
+            if u["username"].lower() == cfg.admin_username.lower():
+                continue
             users.append(
                 {
                     "username": u["username"],

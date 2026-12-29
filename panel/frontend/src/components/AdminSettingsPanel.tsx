@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Cpu,
   Gamepad2,
+  KeyRound,
   Package,
   Power,
   RefreshCw,
@@ -20,7 +21,7 @@ import type { Locale, Messages } from '../i18n'
 import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, UserRole } from '../types'
 import { AdminBar } from './AdminBar'
 
-type AdminSection = 'actions' | 'branding' | 'gameplay' | 'mods' | 'users'
+type AdminSection = 'actions' | 'branding' | 'gameplay' | 'mods' | 'users' | 'password'
 
 interface AdminSettingsPanelProps {
   busy: boolean
@@ -34,7 +35,7 @@ interface AdminSettingsPanelProps {
   onRefreshStatus: () => Promise<void>
   onRefreshAudit: () => Promise<void>
   onSendMessage: (payload: {
-    kind: 'say' | 'yell'
+    kind: 'say' | 'yell' | 'bigyell'
     message: string
     target: 'all' | 'team' | 'player'
     target_value?: string
@@ -129,6 +130,9 @@ export function AdminSettingsPanel({
   const [newUser, setNewUser] = useState('')
   const [newPass, setNewPass] = useState('')
   const [newRole, setNewRole] = useState<UserRole>('admin')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [nextPassword, setNextPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false)
 
   // Branding form state
@@ -182,12 +186,14 @@ export function AdminSettingsPanel({
 
   useEffect(() => {
     if (!isSuperadmin) {
-      setSection('actions')
+      if (section !== 'actions' && section !== 'password') {
+        setSection('actions')
+      }
       return
     }
     if (section === 'users') {
       void loadUsers()
-    } else if (section !== 'actions' && !cfg) {
+    } else if (section !== 'actions' && section !== 'password' && !cfg) {
       void loadSettings()
     }
   }, [isSuperadmin, section, cfg, loadSettings, loadUsers])
@@ -362,6 +368,41 @@ export function AdminSettingsPanel({
     }
   }
 
+  const handleChangeOwnPassword = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!currentPassword || !nextPassword) return
+    if (nextPassword.length < 8) {
+      onNotify(
+        'err',
+        isPt ? 'A nova senha deve ter no mínimo 8 caracteres.' : 'New password must be at least 8 characters.',
+      )
+      return
+    }
+    if (nextPassword !== confirmPassword) {
+      onNotify(
+        'err',
+        isPt ? 'A confirmação não confere com a nova senha.' : 'Password confirmation does not match.',
+      )
+      return
+    }
+    setSaving(true)
+    try {
+      await api.changePassword(currentPassword, nextPassword)
+      setCurrentPassword('')
+      setNextPassword('')
+      setConfirmPassword('')
+      onNotify(
+        'ok',
+        isPt ? 'Senha atualizada com sucesso!' : 'Password updated successfully!',
+      )
+      await onRefreshAudit()
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const subTabs: { id: AdminSection; label: string; icon: typeof Terminal }[] = [
     {
       id: 'actions',
@@ -382,6 +423,11 @@ export function AdminSettingsPanel({
           { id: 'users' as AdminSection, label: isPt ? 'USUÁRIOS' : 'USERS', icon: Users },
         ]
       : []),
+    {
+      id: 'password',
+      label: isPt ? 'TROCAR SENHA' : 'CHANGE PASSWORD',
+      icon: KeyRound,
+    },
   ]
 
   const availableMods = Array.from(
@@ -442,7 +488,7 @@ export function AdminSettingsPanel({
                   : 'Live RCON only'}
             </span>
           )}
-          {section !== 'actions' && (
+          {section !== 'actions' && section !== 'password' && (
             <button
               onClick={() => void (section === 'users' ? loadUsers() : loadSettings())}
               disabled={loading}
@@ -1037,6 +1083,87 @@ export function AdminSettingsPanel({
                 )
               })}
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* SECTION 6: Change Own Password (All Admins) */}
+      {section === 'password' && (
+        <div className="max-w-lg">
+          <section className="hud-card rounded-lg p-5">
+            <div className="flex items-center gap-2 text-cyan-300">
+              <KeyRound className="h-4 w-4" />
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt ? 'TROCAR MINHA SENHA' : 'CHANGE MY PASSWORD'}
+              </h3>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-400">
+              {isPt
+                ? `Atualize a senha de login da conta `
+                : `Update the login password for account `}
+              <span className="font-mono font-semibold text-white">{currentUsername}</span>.
+            </p>
+
+            <form onSubmit={handleChangeOwnPassword} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                  {isPt ? 'Senha atual' : 'Current password'}
+                </label>
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full rounded border border-slate-700 bg-[#070f17] px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                  {isPt ? 'Nova senha (mín. 8 caracteres)' : 'New password (min. 8 characters)'}
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={nextPassword}
+                  onChange={(e) => setNextPassword(e.target.value)}
+                  className="w-full rounded border border-slate-700 bg-[#070f17] px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                  {isPt ? 'Confirmar nova senha' : 'Confirm new password'}
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full rounded border border-slate-700 bg-[#070f17] px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving || !currentPassword || !nextPassword || !confirmPassword}
+                className="hud-title inline-flex items-center gap-1.5 rounded bg-[#f26b1d] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#ff7a2b] disabled:opacity-40"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {saving
+                  ? isPt
+                    ? 'Salvando...'
+                    : 'Saving...'
+                  : isPt
+                    ? 'Atualizar Senha'
+                    : 'Update Password'}
+              </button>
+            </form>
           </section>
         </div>
       )}
