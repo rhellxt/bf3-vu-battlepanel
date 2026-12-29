@@ -105,6 +105,28 @@ class RankingStore:
                     kills INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (killer_key, victim_key)
                 );
+
+                CREATE TABLE IF NOT EXISTS battle_reports (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    map_id TEXT NOT NULL,
+                    map_name TEXT NOT NULL,
+                    gamemode TEXT NOT NULL,
+                    gamemode_label TEXT NOT NULL,
+                    duration_seconds INTEGER NOT NULL DEFAULT 0,
+                    winning_team INTEGER NOT NULL DEFAULT 0,
+                    us_tickets INTEGER NOT NULL DEFAULT 0,
+                    ru_tickets INTEGER NOT NULL DEFAULT 0,
+                    human_count INTEGER NOT NULL DEFAULT 0,
+                    bot_count INTEGER NOT NULL DEFAULT 0,
+                    mvp_name TEXT NOT NULL DEFAULT '',
+                    mvp_score INTEGER NOT NULL DEFAULT 0,
+                    telemetry_source TEXT NOT NULL DEFAULT 'rcon',
+                    report_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_battle_reports_created
+                    ON battle_reports (id DESC);
                 """
             )
 
@@ -511,4 +533,159 @@ class RankingStore:
             "weapons": weapons,
             "favorite_victim": dict(fav_victim) if fav_victim else None,
             "nemesis": dict(nemesis) if nemesis else None,
+        }
+
+    def save_battle_report(
+        self,
+        *,
+        map_id: str,
+        map_name: str,
+        gamemode: str,
+        gamemode_label: str,
+        duration_seconds: int,
+        winning_team: int,
+        us_tickets: int,
+        ru_tickets: int,
+        human_count: int,
+        bot_count: int,
+        mvp_name: str,
+        mvp_score: int,
+        telemetry_source: str,
+        report_payload: dict[str, Any],
+        max_reports: int = 200,
+    ) -> int:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        serialized = json.dumps(report_payload, ensure_ascii=False)
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO battle_reports (
+                    created_at, map_id, map_name, gamemode, gamemode_label,
+                    duration_seconds, winning_team, us_tickets, ru_tickets,
+                    human_count, bot_count, mvp_name, mvp_score,
+                    telemetry_source, report_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now_iso,
+                    map_id,
+                    map_name,
+                    gamemode,
+                    gamemode_label,
+                    max(0, int(duration_seconds)),
+                    int(winning_team),
+                    max(0, int(us_tickets)),
+                    max(0, int(ru_tickets)),
+                    max(0, int(human_count)),
+                    max(0, int(bot_count)),
+                    mvp_name,
+                    max(0, int(mvp_score)),
+                    telemetry_source,
+                    serialized,
+                ),
+            )
+            report_id = int(cur.lastrowid or 0)
+            if max_reports > 0:
+                conn.execute(
+                    """
+                    DELETE FROM battle_reports
+                    WHERE id NOT IN (
+                        SELECT id FROM battle_reports ORDER BY id DESC LIMIT ?
+                    )
+                    """,
+                    (max_reports,),
+                )
+            return report_id
+
+    def list_battle_reports(self, limit: int = 20) -> list[dict[str, Any]]:
+        safe = max(1, min(limit, 100))
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
+                       duration_seconds, winning_team, us_tickets, ru_tickets,
+                       human_count, bot_count, mvp_name, mvp_score,
+                       telemetry_source, report_json
+                FROM battle_reports
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (safe,),
+            ).fetchall()
+
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            highlights: dict[str, Any] = {}
+            try:
+                parsed = json.loads(row["report_json"])
+                if isinstance(parsed, dict) and isinstance(parsed.get("highlights"), dict):
+                    highlights = parsed["highlights"]
+            except json.JSONDecodeError:
+                highlights = {}
+            results.append(
+                {
+                    "id": int(row["id"]),
+                    "created_at": row["created_at"],
+                    "map_id": row["map_id"],
+                    "map_name": row["map_name"],
+                    "gamemode": row["gamemode"],
+                    "gamemode_label": row["gamemode_label"],
+                    "duration_seconds": int(row["duration_seconds"]),
+                    "winning_team": int(row["winning_team"]),
+                    "us_tickets": int(row["us_tickets"]),
+                    "ru_tickets": int(row["ru_tickets"]),
+                    "human_count": int(row["human_count"]),
+                    "bot_count": int(row["bot_count"]),
+                    "mvp_name": row["mvp_name"],
+                    "mvp_score": int(row["mvp_score"]),
+                    "telemetry_source": row["telemetry_source"],
+                    "highlights": highlights,
+                }
+            )
+        return results
+
+    def get_battle_report(self, report_id: int) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
+                       duration_seconds, winning_team, us_tickets, ru_tickets,
+                       human_count, bot_count, mvp_name, mvp_score,
+                       telemetry_source, report_json
+                FROM battle_reports
+                WHERE id = ?
+                """,
+                (report_id,),
+            ).fetchone()
+        if row is None:
+            return None
+
+        payload: dict[str, Any] = {}
+        try:
+            parsed = json.loads(row["report_json"])
+            if isinstance(parsed, dict):
+                payload = parsed
+        except json.JSONDecodeError:
+            payload = {}
+
+        return {
+            "id": int(row["id"]),
+            "created_at": row["created_at"],
+            "map_id": row["map_id"],
+            "map_name": row["map_name"],
+            "gamemode": row["gamemode"],
+            "gamemode_label": row["gamemode_label"],
+            "duration_seconds": int(row["duration_seconds"]),
+            "winning_team": int(row["winning_team"]),
+            "us_tickets": int(row["us_tickets"]),
+            "ru_tickets": int(row["ru_tickets"]),
+            "human_count": int(row["human_count"]),
+            "bot_count": int(row["bot_count"]),
+            "mvp_name": row["mvp_name"],
+            "mvp_score": int(row["mvp_score"]),
+            "telemetry_source": row["telemetry_source"],
+            "players": payload.get("players", {"us": [], "ru": [], "unassigned": []}),
+            "highlights": payload.get("highlights", {}),
+            "top_weapons": payload.get("top_weapons", []),
         }

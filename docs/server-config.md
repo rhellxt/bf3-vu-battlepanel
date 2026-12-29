@@ -75,6 +75,10 @@ Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `C
 1. **`gameAdmin`** — In-game administration commands and permissions.
 2. **`BetterIngameAdmin`** — Enhanced in-game admin UI and controls.
 3. **`fun-bots`** — AI bots support for filling matches with fewer human players.
+4. **`BattlePanelTelemetry`** *(optional, bundled in `mods/BattlePanelTelemetry/`)* — Lightweight
+   server-side-only Lua mod (`HasWebUI: false`) exposing `bp.roundStats [last|current]` over
+   Frostbite RCON to enrich Battle Reports with revives, longest kill distance (m), roadkills,
+   anti-vehicle kills, and player kits.
 
 ## Frostbite 2 RCON protocol overview
 
@@ -93,6 +97,9 @@ BF3 VU exposes the standard Frostbite 2 binary TCP protocol on port `47200/tcp`:
     center-screen announcements.
   - `bia.bigYell <message> [duration] [from]` *(optional `BetterIngameAdmin` RCON bridge)* — triggers
     the mod's fullscreen `BiaBigYell` WebUI overlay from the web panel.
+  - `bp.roundStats [last|current]` *(optional `BattlePanelTelemetry` VU mod)* — returns JSON round
+    telemetry (revives, longest kill distance in meters, roadkills, anti-vehicle kills, and kits)
+    to enrich saved Battle Reports with automatic fallback to pure RCON when not installed.
   - `admin.kickPlayer` / `admin.movePlayer` / `admin.killPlayer` / `banList.add` — player moderation.
 
 ### Optional `BetterIngameAdmin` Fullscreen Big Yell RCON Bridge

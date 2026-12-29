@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import { AdminBar } from './components/AdminBar'
 import { AdminSettingsPanel } from './components/AdminSettingsPanel'
+import { BattleReportsView } from './components/BattleReportsView'
 import { GuideView } from './components/GuideView'
 import { Header } from './components/Header'
 import { LoginModal } from './components/LoginModal'
@@ -343,6 +344,10 @@ export default function App() {
             t={t}
             onSelectPlayer={setSelectedPlayer}
           />
+        )}
+
+        {activeTab === 'reports' && (
+          <BattleReportsView locale={locale} onSelectPlayer={setSelectedPlayer} />
         )}
 
         {activeTab === 'rules' && <RulesView status={status} isAdmin={auth.authenticated} t={t} />}

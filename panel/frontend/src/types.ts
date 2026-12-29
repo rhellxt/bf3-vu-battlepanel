@@ -123,7 +123,15 @@ export interface AuditEntry {
   detail: string
 }
 
-export type ActiveTab = 'dashboard' | 'scoreboard' | 'maps' | 'ranking' | 'rules' | 'guide' | 'admin'
+export type ActiveTab =
+  | 'dashboard'
+  | 'scoreboard'
+  | 'maps'
+  | 'ranking'
+  | 'reports'
+  | 'rules'
+  | 'guide'
+  | 'admin'
 
 export interface AdminSettingsResponse {
   panel: {
@@ -189,4 +197,73 @@ export interface PlayerProfileResponse {
   weapons: WeaponStat[]
   favorite_victim: { name: string; kills: number } | null
   nemesis: { name: string; kills: number } | null
+}
+
+export interface BattleReportHighlights {
+  mvp?: { name: string; score: number; kills: number; deaths: number; team_id: number } | null
+  top_killer?: { name: string; kills: number; deaths: number; team_id: number } | null
+  top_headshots?: { name: string; headshots: number } | null
+  best_streak?: { name: string; streak: number } | null
+  top_reviver?: { name: string; revives: number } | null
+  longest_kill?: {
+    name: string
+    distance_m: number
+    weapon_name: string
+    victim: string
+  } | null
+}
+
+export interface BattleReportPlayer {
+  name: string
+  team_id: number
+  squad_id: number
+  squad_name: string
+  kills: number
+  deaths: number
+  score: number
+  ping: number
+  headshots: number
+  best_streak: number
+  melee_kills: number
+  revives: number
+  roadkills: number
+  longest_kill_m: number
+  vehicle_victim_kills: number
+  kit: string
+}
+
+export interface BattleReportWeapon {
+  weapon_id: string
+  weapon_name: string
+  category: string
+  kills: number
+  headshots: number
+}
+
+export interface BattleReportSummary {
+  id: number
+  created_at: string
+  map_id: string
+  map_name: string
+  gamemode: string
+  gamemode_label: string
+  duration_seconds: number
+  winning_team: number
+  us_tickets: number
+  ru_tickets: number
+  human_count: number
+  bot_count: number
+  mvp_name: string
+  mvp_score: number
+  telemetry_source: string
+  highlights: BattleReportHighlights
+}
+
+export interface BattleReportDetail extends BattleReportSummary {
+  players: {
+    us: BattleReportPlayer[]
+    ru: BattleReportPlayer[]
+    unassigned: BattleReportPlayer[]
+  }
+  top_weapons: BattleReportWeapon[]
 }

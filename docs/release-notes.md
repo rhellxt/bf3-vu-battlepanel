@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Battle Reports & Optional VU Telemetry Mod (Phase 2):** Added automatic end-of-round Battle
+  Reports (`battle_reports` SQLite table, `GET /api/reports`, `GET /api/reports/{id}`, and bilingual
+  `Battle Reports` / `Relatórios` tab + Battlelog-style detail modal) captured via Frostbite RCON
+  `server.onRoundOver*` events with collector fallback. Bundled the lightweight server-side
+  `BattlePanelTelemetry` VU Lua mod (`mods/BattlePanelTelemetry/`, RCON command `bp.roundStats`)
+  for optional enrichment with revives, longest kill distance (m), roadkills, anti-vehicle kills,
+  and player kits.
 - **Branding & UI Polish:** Added a custom tactical Dog Tag SVG emblem (`BattlePanelLogo` and
   `/favicon.svg`), reorganized the header (match KPIs centered; server online status, uptime,
   locale, and auth controls on the right), formatted round timers as `HH:MM:SS` when exceeding 1

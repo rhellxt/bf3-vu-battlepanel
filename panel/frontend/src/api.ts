@@ -3,6 +3,8 @@ import type {
   AdminUserEntry,
   AuditEntry,
   AuthState,
+  BattleReportDetail,
+  BattleReportSummary,
   PlayerProfileResponse,
   RankingsResponse,
   ServerStatus,
@@ -36,6 +38,10 @@ export const api = {
   getRankings: (limit = 20) => request<RankingsResponse>(`/api/rankings?limit=${limit}`),
   getPlayerStats: (playerName: string) =>
     request<PlayerProfileResponse>(`/api/players/${encodeURIComponent(playerName)}/stats`),
+  getReports: (limit = 20) =>
+    request<{ entries: BattleReportSummary[] }>(`/api/reports?limit=${limit}`),
+  getReportDetail: (reportId: number) =>
+    request<BattleReportDetail>(`/api/reports/${reportId}`),
   getMe: () => request<AuthState>('/api/auth/me'),
   login: (username: string, password: string) =>
     request<AuthState>('/api/auth/login', {

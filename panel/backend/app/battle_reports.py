@@ -1,0 +1,235 @@
+"""Battle Report builder and optional BattlePanelTelemetry VU mod RCON bridge."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from .db import RankingStore
+from .maps_catalog import gamemode_display_name, map_display_name, squad_display_name
+from .rcon import FrostbiteRconClient, RconError
+from .weapons_catalog import normalize_weapon
+
+logger = logging.getLogger("bf3panel.reports")
+
+
+def fetch_vu_round_telemetry(
+    rcon: FrostbiteRconClient | None,
+    mode: str = "last",
+) -> dict[str, dict[str, Any]] | None:
+    """Query optional `BattlePanelTelemetry` VU mod via `bp.roundStats`.
+
+    Returns a lowercase-name-keyed dict when the mod is active, or None if the mod
+    is not installed or RCON fails (graceful fallback to pure RCON reports).
+    """
+    if rcon is None:
+        return None
+    try:
+        resp = rcon.execute("bp.roundStats", mode)
+    except RconError:
+        return None
+    except Exception as exc:  # pragma: no cover - defensive guard
+        logger.debug("Optional bp.roundStats query failed: %s", exc)
+        return None
+
+    if not resp or resp[0] != "OK" or len(resp) < 2:
+        return None
+
+    try:
+        parsed = json.loads(resp[1])
+    except (TypeError, ValueError):
+        return None
+
+    if not isinstance(parsed, dict):
+        return None
+
+    raw_players = parsed.get("players")
+    if not isinstance(raw_players, dict):
+        return {}
+
+    normalized: dict[str, dict[str, Any]] = {}
+    for name, stats in raw_players.items():
+        if isinstance(name, str) and isinstance(stats, dict):
+            normalized[name.strip().lower()] = stats
+    return normalized
+
+
+def build_and_save_battle_report(
+    *,
+    store: RankingStore,
+    map_id: str,
+    gamemode: str,
+    duration_seconds: int,
+    winning_team: int,
+    us_tickets: int,
+    ru_tickets: int,
+    human_players: list[dict[str, Any]],
+    bot_count: int = 0,
+    round_kill_stats: dict[str, dict[str, Any]] | None = None,
+    round_weapons: dict[str, dict[str, Any]] | None = None,
+    vu_telemetry: dict[str, dict[str, Any]] | None = None,
+) -> int | None:
+    """Assemble and persist a Battle Report. Returns None if no human players participated."""
+    if not human_players:
+        return None
+
+    kill_stats = round_kill_stats or {}
+    weapons_map = round_weapons or {}
+    has_vu_mod = vu_telemetry is not None
+    vu_map = vu_telemetry or {}
+
+    enriched: list[dict[str, Any]] = []
+    longest_kill_best: dict[str, Any] | None = None
+
+    for p in human_players:
+        name = str(p.get("name") or "").strip()
+        if not name:
+            continue
+        key = name.lower()
+        ks = kill_stats.get(key) or {}
+        vt = vu_map.get(key) or {}
+
+        team_id = int(p.get("team_id", 0))
+        squad_id = int(p.get("squad_id", 0))
+        longest_m = max(0, int(vt.get("longest_kill_m", 0) or 0))
+        if longest_m > 0:
+            raw_wpn = str(vt.get("longest_kill_weapon") or "")
+            _, wpn_name, _ = normalize_weapon(raw_wpn) if raw_wpn else ("", "", "")
+            if longest_kill_best is None or longest_m > longest_kill_best["distance_m"]:
+                longest_kill_best = {
+                    "name": name,
+                    "distance_m": longest_m,
+                    "weapon_name": wpn_name or raw_wpn,
+                    "victim": str(vt.get("longest_kill_victim") or ""),
+                }
+
+        enriched.append(
+            {
+                "name": name,
+                "team_id": team_id,
+                "squad_id": squad_id,
+                "squad_name": str(p.get("squad_name") or squad_display_name(squad_id)),
+                "kills": int(p.get("kills", 0)),
+                "deaths": int(p.get("deaths", 0)),
+                "score": int(p.get("score", 0)),
+                "ping": int(p.get("ping", 0)),
+                "headshots": int(ks.get("headshots", 0)),
+                "best_streak": int(ks.get("best_streak", 0)),
+                "melee_kills": int(ks.get("melee_kills", 0)),
+                "revives": max(0, int(vt.get("revives", 0) or 0)),
+                "roadkills": max(0, int(vt.get("roadkills", 0) or 0)),
+                "longest_kill_m": longest_m,
+                "vehicle_victim_kills": max(0, int(vt.get("vehicle_victim_kills", 0) or 0)),
+                "kit": str(vt.get("kit") or ""),
+            }
+        )
+
+    if not enriched:
+        return None
+
+    us_players = sorted(
+        [p for p in enriched if p["team_id"] == 1],
+        key=lambda x: (-x["score"], -x["kills"], x["name"]),
+    )
+    ru_players = sorted(
+        [p for p in enriched if p["team_id"] == 2],
+        key=lambda x: (-x["score"], -x["kills"], x["name"]),
+    )
+    unassigned = sorted(
+        [p for p in enriched if p["team_id"] not in (1, 2)],
+        key=lambda x: (-x["score"], -x["kills"], x["name"]),
+    )
+
+    resolved_winner = int(winning_team)
+    if resolved_winner not in (1, 2):
+        if us_tickets > ru_tickets:
+            resolved_winner = 1
+        elif ru_tickets > us_tickets:
+            resolved_winner = 2
+        else:
+            resolved_winner = 0
+
+    mvp_player = max(enriched, key=lambda x: (x["score"], x["kills"], -x["deaths"]))
+    top_killer_player = max(enriched, key=lambda x: (x["kills"], -x["deaths"], x["score"]))
+    top_hs_player = max(enriched, key=lambda x: (x["headshots"], x["kills"]))
+    best_streak_player = max(enriched, key=lambda x: (x["best_streak"], x["kills"]))
+    top_reviver_player = max(enriched, key=lambda x: (x["revives"], x["score"]))
+
+    highlights: dict[str, Any] = {
+        "mvp": {
+            "name": mvp_player["name"],
+            "score": mvp_player["score"],
+            "kills": mvp_player["kills"],
+            "deaths": mvp_player["deaths"],
+            "team_id": mvp_player["team_id"],
+        },
+        "top_killer": (
+            {
+                "name": top_killer_player["name"],
+                "kills": top_killer_player["kills"],
+                "deaths": top_killer_player["deaths"],
+                "team_id": top_killer_player["team_id"],
+            }
+            if top_killer_player["kills"] > 0
+            else None
+        ),
+        "top_headshots": (
+            {
+                "name": top_hs_player["name"],
+                "headshots": top_hs_player["headshots"],
+            }
+            if top_hs_player["headshots"] > 0
+            else None
+        ),
+        "best_streak": (
+            {
+                "name": best_streak_player["name"],
+                "streak": best_streak_player["best_streak"],
+            }
+            if best_streak_player["best_streak"] >= 2
+            else None
+        ),
+        "top_reviver": (
+            {
+                "name": top_reviver_player["name"],
+                "revives": top_reviver_player["revives"],
+            }
+            if top_reviver_player["revives"] > 0
+            else None
+        ),
+        "longest_kill": longest_kill_best,
+    }
+
+    top_weapons = sorted(
+        weapons_map.values(),
+        key=lambda w: (-int(w.get("kills", 0)), -int(w.get("headshots", 0)), str(w.get("weapon_name", ""))),
+    )[:8]
+
+    report_payload = {
+        "players": {
+            "us": us_players,
+            "ru": ru_players,
+            "unassigned": unassigned,
+        },
+        "highlights": highlights,
+        "top_weapons": top_weapons,
+    }
+
+    telemetry_source = "rcon+vu_mod" if has_vu_mod else "rcon"
+    return store.save_battle_report(
+        map_id=map_id or "Unknown",
+        map_name=map_display_name(map_id) if map_id else "Unknown",
+        gamemode=gamemode or "Unknown",
+        gamemode_label=gamemode_display_name(gamemode) if gamemode else "Unknown",
+        duration_seconds=duration_seconds,
+        winning_team=resolved_winner,
+        us_tickets=us_tickets,
+        ru_tickets=ru_tickets,
+        human_count=len(enriched),
+        bot_count=bot_count,
+        mvp_name=mvp_player["name"],
+        mvp_score=mvp_player["score"],
+        telemetry_source=telemetry_source,
+        report_payload=report_payload,
+    )

@@ -179,7 +179,13 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         timeout=cfg.rcon_timeout,
     )
     collector = ServerCollector(cfg, store, rcon)
-    event_listener = RconEventListener(cfg, store)
+    event_listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,
+        snapshot_provider=collector.get_snapshot,
+    )
+    collector.set_last_report_time_provider(lambda: event_listener.last_report_saved_at)
     limiter = LoginRateLimiter()
 
     @asynccontextmanager
@@ -269,6 +275,18 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "events_connected": event_listener.connected,
             "entries": event_listener.get_killfeed(limit=limit),
         }
+
+    @app.get("/api/reports")
+    def get_battle_reports(limit: int = 20) -> dict[str, Any]:
+        safe_limit = max(1, min(limit, 50))
+        return {"entries": store.list_battle_reports(limit=safe_limit)}
+
+    @app.get("/api/reports/{report_id}")
+    def get_battle_report_detail(report_id: int) -> dict[str, Any]:
+        report = store.get_battle_report(report_id)
+        if report is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Battle report not found")
+        return report
 
     # --- Auth endpoints ---
 

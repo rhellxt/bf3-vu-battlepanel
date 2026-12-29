@@ -27,6 +27,11 @@ external database dependencies.
     (`admin.eventsEnabled true`) captures `player.onKill` in real time — click any player in the
     scoreboard or ranking to view Top Weapons/Vehicles, Headshots & HS %, Best Killstreak,
     Melee/Dogtag kills, Favorite Victim, and Nemesis (human vs. bot kills separated).
+  - **Automatic Battle Reports (Match History):** Captures every completed round with human players
+    (`server.onRoundOver*`) with map artwork, US vs RU final scoreboards, MVP, Top Killer, Best
+    Streak, Headshots, and Top Weapons — plus optional enrichment via the bundled server-side
+    `mods/BattlePanelTelemetry` VU Lua mod (`bp.roundStats`) for Revives, Longest Kill (m),
+    Roadkills, and Player Kits.
 - **Role-Based Admin Mode (`superadmin` vs `admin`):**
   - HMAC-signed `HttpOnly` cookie sessions with login rate limiting and PBKDF2-SHA256 password hashing.
   - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell` (plus optional fullscreen **Big Yell** via `BetterIngameAdmin` RCON bridge), player move/kill/kick/ban, self-service password change, and audit log.

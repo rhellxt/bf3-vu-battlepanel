@@ -6,6 +6,7 @@ export interface Messages {
   navScoreboard: string
   navMaps: string
   navRanking: string
+  navReports: string
   navRules: string
   navGuide: string
   navAdmin: string
@@ -150,6 +151,7 @@ const EN: Messages = {
   navScoreboard: 'LIVE SCOREBOARD',
   navMaps: 'MAP ROTATION',
   navRanking: 'MONTHLY RANKING',
+  navReports: 'BATTLE REPORTS',
   navRules: 'RULES & INFO',
   navGuide: 'HOW TO PLAY',
   navAdmin: 'ADMIN PANEL',
@@ -306,6 +308,7 @@ const PT_BR: Messages = {
   navScoreboard: 'PLACAR AO VIVO',
   navMaps: 'ROTAÇÃO DE MAPAS',
   navRanking: 'RANKING MENSAL',
+  navReports: 'RELATÓRIOS',
   navRules: 'REGRAS & INFO',
   navGuide: 'GUIA',
   navAdmin: 'PAINEL ADMIN',

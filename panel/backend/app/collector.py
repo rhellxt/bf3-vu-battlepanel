@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
+from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemetry
 from .config import Settings
 from .db import RankingStore, current_month_key
 from .rcon import FrostbiteRconClient, RconError
@@ -52,7 +53,12 @@ class ServerCollector:
         self._prev_players: dict[str, _PlayerPrevState] = {}
         self._prev_round_sig: tuple[str, int, int] | None = None
         self._prev_team_scores: tuple[int, int] = (0, 0)
+        self._prev_round_snapshot: dict[str, Any] | None = None
+        self._last_report_time_provider: Callable[[], float] | None = None
         self._last_rank_flush: float = time.monotonic()
+
+    def set_last_report_time_provider(self, provider: Callable[[], float]) -> None:
+        self._last_report_time_provider = provider
 
     def _meta(self, vu: dict[str, Any] | None = None) -> dict[str, Any]:
         overrides = self._store.get_panel_settings()
@@ -138,7 +144,7 @@ class ServerCollector:
             else:
                 humans.append(p)
 
-        self._accumulate_monthly_stats(server, humans, now)
+        self._accumulate_monthly_stats(server, humans, now, bot_count=len(bots))
 
         us_players = sorted(
             [p for p in humans if p["team_id"] == 1],
@@ -189,6 +195,7 @@ class ServerCollector:
         server: dict[str, Any],
         humans: list[dict[str, Any]],
         now: float,
+        bot_count: int = 0,
     ) -> None:
         month = current_month_key()
         round_sig = (
@@ -207,6 +214,28 @@ class ServerCollector:
                     winning_team = 1
                 elif prev_ru > prev_us:
                     winning_team = 2
+
+                # Fallback Battle Report if the event listener didn't already save this round
+                last_saved = self._last_report_time_provider() if self._last_report_time_provider else 0.0
+                if (
+                    self._prev_round_snapshot is not None
+                    and prev_time >= 30
+                    and (now - last_saved) > 30.0
+                    and self._prev_round_snapshot.get("humans")
+                ):
+                    vu_telemetry = fetch_vu_round_telemetry(self._rcon, mode="last")
+                    build_and_save_battle_report(
+                        store=self._store,
+                        map_id=str(self._prev_round_snapshot["map_id"]),
+                        gamemode=str(self._prev_round_snapshot["gamemode"]),
+                        duration_seconds=int(self._prev_round_snapshot["round_time_seconds"]),
+                        winning_team=winning_team,
+                        us_tickets=prev_us,
+                        ru_tickets=prev_ru,
+                        human_players=self._prev_round_snapshot["humans"],
+                        bot_count=int(self._prev_round_snapshot["bot_count"]),
+                        vu_telemetry=vu_telemetry,
+                    )
 
         current_keys: set[str] = set()
         for p in humans:
@@ -261,6 +290,13 @@ class ServerCollector:
 
         self._prev_round_sig = round_sig
         self._prev_team_scores = (int(server.get("us_tickets", 0)), int(server.get("ru_tickets", 0)))
+        self._prev_round_snapshot = {
+            "map_id": str(server.get("map_id", "")),
+            "gamemode": str(server.get("gamemode", "")),
+            "round_time_seconds": int(server.get("round_time_seconds", 0)),
+            "humans": [dict(p) for p in humans],
+            "bot_count": bot_count,
+        }
 
         if now - self._last_rank_flush >= self._settings.rank_flush_interval_seconds:
             self._last_rank_flush = now

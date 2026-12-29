@@ -8,12 +8,13 @@ import logging
 import socket
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
+from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemetry
 from .collector import is_bot_player
 from .config import Settings
 from .db import RankingStore
-from .rcon import RconError, decode_packet, encode_packet
+from .rcon import FrostbiteRconClient, RconError, decode_packet, encode_packet, parse_players
 
 logger = logging.getLogger("bf3panel.events")
 
@@ -28,13 +29,25 @@ class RconEventListener:
     headshot, killstreak, and rivalry statistics in SQLite plus a live killfeed buffer.
     """
 
-    def __init__(self, settings: Settings, store: RankingStore) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        store: RankingStore,
+        rcon: FrostbiteRconClient | None = None,
+        snapshot_provider: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
         self._settings = settings
         self._store = store
+        self._rcon = rcon
+        self._snapshot_provider = snapshot_provider
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._streaks: dict[str, int] = {}
+        self._round_player_stats: dict[str, dict[str, int]] = {}
+        self._round_weapons: dict[str, dict[str, Any]] = {}
+        self._pending_round_over: dict[str, Any] | None = None
+        self._last_report_saved_at: float = 0.0
         self._killfeed: deque[dict[str, Any]] = deque(maxlen=40)
         self._connected = False
 
@@ -59,6 +72,49 @@ class RconEventListener:
     def connected(self) -> bool:
         return self._connected
 
+    @property
+    def last_report_saved_at(self) -> float:
+        with self._lock:
+            return self._last_report_saved_at
+
+    def flush_pending_round_over(self, force: bool = False) -> int | None:
+        """Finalize any pending round-over battle report if players arrived or timeout elapsed."""
+        with self._lock:
+            pending = self._pending_round_over
+            if pending is None:
+                return None
+            if not force and (time.monotonic() - float(pending["started_at"])) < 2.0:
+                return None
+            self._pending_round_over = None
+
+        vu_telemetry = fetch_vu_round_telemetry(self._rcon, mode="last")
+        report_id = build_and_save_battle_report(
+            store=self._store,
+            map_id=pending["map_id"],
+            gamemode=pending["gamemode"],
+            duration_seconds=pending["duration_seconds"],
+            winning_team=pending["winning_team"],
+            us_tickets=pending["us_tickets"],
+            ru_tickets=pending["ru_tickets"],
+            human_players=pending["human_players"],
+            bot_count=pending["bot_count"],
+            round_kill_stats=pending["round_kill_stats"],
+            round_weapons=pending["round_weapons"],
+            vu_telemetry=vu_telemetry,
+        )
+        if report_id is not None:
+            with self._lock:
+                self._last_report_saved_at = time.monotonic()
+            logger.info(
+                "Saved Battle Report #%d (%s / %s, %d humans, source=%s)",
+                report_id,
+                pending["map_id"],
+                pending["gamemode"],
+                len(pending["human_players"]),
+                "rcon+vu_mod" if vu_telemetry is not None else "rcon",
+            )
+        return report_id
+
     def handle_event_words(self, words: list[str]) -> dict[str, Any] | None:
         """Process a single Frostbite server event word list (unit-testable)."""
         if not words:
@@ -66,8 +122,77 @@ class RconEventListener:
         event_name = words[0]
 
         if event_name == "server.onRoundOver":
+            winning_team = 0
+            if len(words) >= 2:
+                try:
+                    winning_team = int(words[1])
+                except ValueError:
+                    winning_team = 0
+
+            snap = self._snapshot_provider() if self._snapshot_provider else {}
+            server = snap.get("server") if isinstance(snap, dict) else None
+            server = server if isinstance(server, dict) else {}
+            players_obj = snap.get("players") if isinstance(snap, dict) else {}
+            fallback_humans: list[dict[str, Any]] = []
+            if isinstance(players_obj, dict):
+                for bucket in ("us", "ru", "unassigned"):
+                    items = players_obj.get(bucket)
+                    if isinstance(items, list):
+                        fallback_humans.extend(items)
+            bots_obj = snap.get("bots") if isinstance(snap, dict) else {}
+            fallback_bots = int(bots_obj.get("count", 0)) if isinstance(bots_obj, dict) else 0
+
             with self._lock:
+                round_kill_stats = {k: dict(v) for k, v in self._round_player_stats.items()}
+                round_weapons = {k: dict(v) for k, v in self._round_weapons.items()}
                 self._streaks.clear()
+                self._round_player_stats.clear()
+                self._round_weapons.clear()
+                self._pending_round_over = {
+                    "started_at": time.monotonic(),
+                    "map_id": str(server.get("map_id") or ""),
+                    "gamemode": str(server.get("gamemode") or ""),
+                    "duration_seconds": int(server.get("round_time_seconds") or 0),
+                    "winning_team": winning_team,
+                    "us_tickets": int(server.get("us_tickets") or 0),
+                    "ru_tickets": int(server.get("ru_tickets") or 0),
+                    "human_players": fallback_humans,
+                    "bot_count": fallback_bots,
+                    "round_kill_stats": round_kill_stats,
+                    "round_weapons": round_weapons,
+                }
+            return None
+
+        if event_name == "server.onRoundOverTeamScores" and len(words) >= 4:
+            try:
+                num_teams = int(words[1])
+                us_score = int(float(words[2])) if num_teams >= 1 else 0
+                ru_score = int(float(words[3])) if num_teams >= 2 else 0
+            except ValueError:
+                return None
+            with self._lock:
+                if self._pending_round_over is not None:
+                    self._pending_round_over["us_tickets"] = max(0, us_score)
+                    self._pending_round_over["ru_tickets"] = max(0, ru_score)
+            return None
+
+        if event_name == "server.onRoundOverPlayers" and len(words) >= 3:
+            try:
+                all_players = parse_players(["OK", *words[1:]])
+            except RconError:
+                return None
+            humans: list[dict[str, Any]] = []
+            bot_count = 0
+            for p in all_players:
+                if is_bot_player(p, self._settings.bot_prefixes):
+                    bot_count += 1
+                else:
+                    humans.append(p)
+            with self._lock:
+                if self._pending_round_over is not None:
+                    self._pending_round_over["human_players"] = humans
+                    self._pending_round_over["bot_count"] = bot_count
+            self.flush_pending_round_over(force=True)
             return None
 
         if event_name == "player.onKill" and len(words) >= 5:
@@ -98,6 +223,34 @@ class RconEventListener:
                 killer_streak=killer_streak,
             )
             with self._lock:
+                if killer and not killer_is_bot and killer.lower() != victim.lower():
+                    k_key = killer.lower()
+                    ps = self._round_player_stats.setdefault(
+                        k_key, {"headshots": 0, "best_streak": 0, "melee_kills": 0}
+                    )
+                    if not victim_is_bot:
+                        if headshot:
+                            ps["headshots"] += 1
+                        if killer_streak > ps["best_streak"]:
+                            ps["best_streak"] = killer_streak
+                        if entry["weapon_category"] == "Melee":
+                            ps["melee_kills"] += 1
+
+                    w_id = entry["weapon_id"]
+                    ws = self._round_weapons.setdefault(
+                        w_id,
+                        {
+                            "weapon_id": w_id,
+                            "weapon_name": entry["weapon_name"],
+                            "category": entry["weapon_category"],
+                            "kills": 0,
+                            "headshots": 0,
+                        },
+                    )
+                    ws["kills"] += 1
+                    if headshot:
+                        ws["headshots"] += 1
+
                 self._killfeed.appendleft(entry)
             return entry
 
@@ -157,6 +310,7 @@ class RconEventListener:
                 try:
                     raw_seq, words = decode_packet(sock)
                 except socket.timeout:
+                    self.flush_pending_round_over(force=False)
                     if time.monotonic() - last_keepalive >= 25.0:
                         sock.sendall(encode_packet(["version"], sequence=seq))
                         seq += 1

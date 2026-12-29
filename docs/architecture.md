@@ -32,7 +32,10 @@ flowchart LR
    - Exposed publicly through Nginx Proxy Manager (TLS + security headers + anti-bot).
    - **Public read-only dashboard:** live match status with official BF3 map artwork banner,
      tickets, map rotation (`MapList`), real-time US vs RU scoreboard with `fun-bots` anti-bot
-     separation, monthly human-only ranking, clickable **Battlelog-style Player Combat Dossier**
+     separation, monthly human-only ranking, **Battle Reports** match history (`GET /api/reports`,
+     `GET /api/reports/{id}`) automatically recorded on `server.onRoundOver*` (with optional
+     `BattlePanelTelemetry` VU mod enrichment via `bp.roundStats` for revives, longest kill
+     distance, roadkills, and kits), clickable **Battlelog-style Player Combat Dossier**
      (weapons, headshots, HS %, best killstreak, melee/dogtags, favorite victim & nemesis),
      rules/specs with live VU telemetry (`vu.FrequencyMode`, `vu.Fps`, `modList.ListRunning`), and a
      step-by-step **How To Play / Guia** onboarding tab.

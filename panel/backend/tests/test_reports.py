@@ -1,0 +1,273 @@
+"""Unit tests for Battle Reports capture, optional VU telemetry enrichment, and API."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.db import RankingStore
+from app.event_listener import RconEventListener
+
+
+def _make_settings(db_path: Path) -> Settings:
+    return Settings(
+        rcon_host="127.0.0.1",
+        rcon_port=47200,
+        rcon_password="secret",
+        rcon_timeout=2.0,
+        server_title="BF3 VU SERVER",
+        server_subtitle="VENICE UNLEASHED",
+        server_join_address="bf3.example.org:7948",
+        server_tickrate="60Hz",
+        server_vu_version="VU 1.0.0",
+        server_mods=("fun-bots",),
+        server_rules=(),
+        footer_text="",
+        default_locale="en",
+        bot_prefixes=("bot_", "[bot]"),
+        bot_difficulty="Medium",
+        admin_username="admin",
+        admin_password="secret",
+        session_secret="session-secret",
+        session_ttl_seconds=3600,
+        cookie_secure=False,
+        db_path=str(db_path),
+        startup_txt_path="",
+        pelican_url="",
+        pelican_api_key="",
+        pelican_server_id="",
+        poll_interval_seconds=5,
+        rank_flush_interval_seconds=300,
+        static_dir="",
+    )
+
+
+class _StubRcon:
+    def __init__(self, response: list[str]) -> None:
+        self._response = response
+
+    def execute(self, *words: str) -> list[str]:
+        return self._response
+
+
+def _sample_snapshot() -> dict[str, Any]:
+    return {
+        "online": True,
+        "server": {
+            "map_id": "MP_007",
+            "gamemode": "ConquestLarge0",
+            "round_time_seconds": 945,
+            "us_tickets": 120,
+            "ru_tickets": 0,
+        },
+        "players": {"us": [], "ru": [], "unassigned": [], "total_humans": 0},
+        "bots": {"count": 1, "names": ["BOT_Alpha"]},
+    }
+
+
+def _round_over_players_words() -> list[str]:
+    return [
+        "server.onRoundOverPlayers",
+        "8",
+        "name",
+        "guid",
+        "teamId",
+        "squadId",
+        "kills",
+        "deaths",
+        "score",
+        "ping",
+        "3",
+        "rhellxt",
+        "EA_111",
+        "1",
+        "1",
+        "22",
+        "5",
+        "6100",
+        "18",
+        "AmigoRU",
+        "EA_222",
+        "2",
+        "1",
+        "14",
+        "9",
+        "3900",
+        "25",
+        "BOT_Soldier",
+        "BOT_000",
+        "2",
+        "0",
+        "5",
+        "10",
+        "800",
+        "0",
+    ]
+
+
+def test_battle_report_captured_via_rcon_events_without_vu_mod(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports.db")
+    store = RankingStore(cfg.db_path)
+    rcon = _StubRcon(["UnknownCommand"])
+    listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,  # type: ignore[arg-type]
+        snapshot_provider=_sample_snapshot,
+    )
+
+    # Simulate kills during the round
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Weapons/M16A4/M16A4", "true"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Weapons/M16A4/M16A4", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_Soldier", "Weapons/Knife/Knife", "false"])
+
+    # Round ends
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "185", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    reports = store.list_battle_reports(limit=10)
+    assert len(reports) == 1
+    summary = reports[0]
+    assert summary["map_id"] == "MP_007"
+    assert summary["map_name"] == "Caspian Border"
+    assert summary["gamemode_label"] == "Conquest Large"
+    assert summary["winning_team"] == 1
+    assert summary["us_tickets"] == 185
+    assert summary["ru_tickets"] == 0
+    assert summary["human_count"] == 2
+    assert summary["bot_count"] == 1
+    assert summary["mvp_name"] == "rhellxt"
+    assert summary["telemetry_source"] == "rcon"
+
+    detail = store.get_battle_report(summary["id"])
+    assert detail is not None
+    assert len(detail["players"]["us"]) == 1
+    assert len(detail["players"]["ru"]) == 1
+    assert detail["players"]["us"][0]["headshots"] == 1
+    assert detail["players"]["us"][0]["best_streak"] == 2
+    assert detail["highlights"]["best_streak"] == {"name": "rhellxt", "streak": 2}
+    assert detail["highlights"]["top_headshots"] == {"name": "rhellxt", "headshots": 1}
+    assert detail["highlights"]["top_reviver"] is None
+    assert detail["highlights"]["longest_kill"] is None
+    assert detail["top_weapons"][0]["weapon_id"] == "M16A4"
+
+
+def test_battle_report_enriched_with_vu_telemetry_mod(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports_vu.db")
+    store = RankingStore(cfg.db_path)
+    vu_payload = {
+        "version": "1.0.0",
+        "round_state": "last",
+        "players": {
+            "rhellxt": {
+                "revives": 6,
+                "roadkills": 1,
+                "longest_kill_m": 243,
+                "longest_kill_weapon": "Weapons/M98B/M98B",
+                "longest_kill_victim": "AmigoRU",
+                "vehicle_victim_kills": 2,
+                "kit": "Assault",
+            }
+        },
+    }
+    rcon = _StubRcon(["OK", json.dumps(vu_payload)])
+    listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,  # type: ignore[arg-type]
+        snapshot_provider=_sample_snapshot,
+    )
+
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "210", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    reports = store.list_battle_reports(limit=10)
+    assert len(reports) == 1
+    assert reports[0]["telemetry_source"] == "rcon+vu_mod"
+
+    detail = store.get_battle_report(reports[0]["id"])
+    assert detail is not None
+    us_p = detail["players"]["us"][0]
+    assert us_p["revives"] == 6
+    assert us_p["roadkills"] == 1
+    assert us_p["longest_kill_m"] == 243
+    assert us_p["kit"] == "Assault"
+    assert detail["highlights"]["top_reviver"] == {"name": "rhellxt", "revives": 6}
+    assert detail["highlights"]["longest_kill"] == {
+        "name": "rhellxt",
+        "distance_m": 243,
+        "weapon_name": "M98B",
+        "victim": "AmigoRU",
+    }
+
+
+def test_bot_only_round_is_not_saved(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports_bots.db")
+    store = RankingStore(cfg.db_path)
+    listener = RconEventListener(cfg, store, snapshot_provider=_sample_snapshot)
+
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(
+        [
+            "server.onRoundOverPlayers",
+            "5",
+            "name",
+            "guid",
+            "teamId",
+            "kills",
+            "score",
+            "1",
+            "BOT_Only",
+            "BOT_1",
+            "1",
+            "10",
+            "1000",
+        ]
+    )
+    assert store.list_battle_reports(limit=10) == []
+
+
+def test_reports_api_endpoints(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "reports_api.db")
+    app = create_app(settings=cfg, start_collector=False)
+    store = RankingStore(cfg.db_path)
+    report_id = store.save_battle_report(
+        map_id="MP_Subway",
+        map_name="Operation Metro",
+        gamemode="TeamDeathMatch0",
+        gamemode_label="TDM",
+        duration_seconds=420,
+        winning_team=2,
+        us_tickets=84,
+        ru_tickets=100,
+        human_count=4,
+        bot_count=0,
+        mvp_name="rhellxt",
+        mvp_score=3200,
+        telemetry_source="rcon+vu_mod",
+        report_payload={"players": {"us": [], "ru": [], "unassigned": []}, "highlights": {}, "top_weapons": []},
+    )
+
+    client = TestClient(app)
+    res_list = client.get("/api/reports")
+    assert res_list.status_code == 200
+    entries = res_list.json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["id"] == report_id
+    assert entries[0]["map_name"] == "Operation Metro"
+
+    res_detail = client.get(f"/api/reports/{report_id}")
+    assert res_detail.status_code == 200
+    assert res_detail.json()["id"] == report_id
+
+    res_missing = client.get("/api/reports/99999")
+    assert res_missing.status_code == 404
