@@ -94,10 +94,23 @@ export interface RankingEntry {
   last_seen: string
 }
 
+export interface MonthlyChampion {
+  month: string
+  name: string
+  score: number
+  kills: number
+  deaths: number
+  spm: number
+  wins: number
+}
+
 export interface RankingsResponse {
   month: string
+  current_month?: string
+  available_months?: string[]
   next_update_seconds: number
   entries: RankingEntry[]
+  champions?: MonthlyChampion[]
 }
 
 export type UserRole = 'admin' | 'superadmin'

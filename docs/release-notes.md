@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Monthly Ranking Archive & Hall of Fame:** Added a month selector (`<` / dropdown / `>`) to
+  browse archived monthly rankings (`GET /api/rankings?month=YYYY-MM`, returning
+  `available_months` and `current_month`) and a **Hall of Fame — Monthly Champions** sidebar on the
+  Ranking tab automatically showcasing the `#1` champion of each completed month.
 - **Battle Reports & Optional VU Telemetry Mod (Phase 2):** Added automatic end-of-round Battle
   Reports (`battle_reports` SQLite table, `GET /api/reports`, `GET /api/reports/{id}`, and bilingual
   `Battle Reports` / `Relatórios` tab + Battlelog-style detail modal) captured via Frostbite RCON

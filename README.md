@@ -22,7 +22,9 @@ external database dependencies.
   - Current match card with US Marines vs Russian Forces live ticket bar.
   - Full `MapList` rotation grouped by game mode, highlighting current and next maps.
   - Real-time US vs RU scoreboard with automatic **`fun-bots` anti-bot separation**.
-  - **Monthly Human-Only Ranking** (Score, K/D, SPM, Wins) persisted in SQLite.
+  - **Monthly Human-Only Ranking & Hall of Fame:** Monthly rankings (Score, K/D, SPM, Wins)
+    persisted in SQLite with a month-history selector to browse archived months and an automatic
+    **Hall of Fame** showcasing the `#1` champion of every completed month.
   - **Battlelog-Style Player Combat Dossier:** Persistent Frostbite RCON event listener
     (`admin.eventsEnabled true`) captures `player.onKill` in real time — click any player in the
     scoreboard or ranking to view Top Weapons/Vehicles, Headshots & HS %, Best Killstreak,

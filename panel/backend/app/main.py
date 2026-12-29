@@ -258,11 +258,15 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.get("/api/rankings")
     def get_rankings(month: str | None = None, limit: int = 20) -> dict[str, Any]:
         safe_limit = max(1, min(limit, 50))
-        target_month = month or current_month_key()
+        current_month = current_month_key()
+        target_month = month or current_month
         return {
             "month": target_month,
+            "current_month": current_month,
+            "available_months": store.get_available_ranking_months(),
             "next_update_seconds": collector.seconds_until_next_rank_refresh(),
             "entries": store.get_monthly_rankings(month=target_month, limit=safe_limit),
+            "champions": store.get_monthly_champions(exclude_current=True),
         }
 
     @app.get("/api/players/{player_name}/stats")

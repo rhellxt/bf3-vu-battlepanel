@@ -35,7 +35,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getStatus: () => request<ServerStatus>('/api/status'),
-  getRankings: (limit = 20) => request<RankingsResponse>(`/api/rankings?limit=${limit}`),
+  getRankings: (limit = 20, month?: string) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (month) params.set('month', month)
+    return request<RankingsResponse>(`/api/rankings?${params.toString()}`)
+  },
   getPlayerStats: (playerName: string) =>
     request<PlayerProfileResponse>(`/api/players/${encodeURIComponent(playerName)}/stats`),
   getReports: (limit = 20) =>

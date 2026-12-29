@@ -271,3 +271,37 @@ def test_reports_api_endpoints(tmp_path: Path, monkeypatch: Any) -> None:
 
     res_missing = client.get("/api/reports/99999")
     assert res_missing.status_code == 404
+
+
+def test_monthly_ranking_history_and_champions(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_hist.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "history.db")
+    app = create_app(settings=cfg, start_collector=False)
+    store = RankingStore(cfg.db_path)
+
+    # Seed two past months and verify champions + month selector
+    store.add_player_delta("2025-10", "p1", "Alpha", 20, 5, 5000, 1200, wins_delta=2)
+    store.add_player_delta("2025-10", "p2", "Bravo", 15, 8, 3200, 1200, wins_delta=1)
+    store.add_player_delta("2025-11", "p2", "Bravo", 30, 10, 7500, 1800, wins_delta=4)
+
+    client = TestClient(app)
+    res_curr = client.get("/api/rankings")
+    assert res_curr.status_code == 200
+    body = res_curr.json()
+    assert "2025-11" in body["available_months"]
+    assert "2025-10" in body["available_months"]
+    assert body["current_month"] in body["available_months"]
+    assert len(body["champions"]) == 2
+    assert body["champions"][0]["month"] == "2025-11"
+    assert body["champions"][0]["name"] == "Bravo"
+    assert body["champions"][1]["month"] == "2025-10"
+    assert body["champions"][1]["name"] == "Alpha"
+
+    res_oct = client.get("/api/rankings?month=2025-10")
+    assert res_oct.status_code == 200
+    oct_body = res_oct.json()
+    assert oct_body["month"] == "2025-10"
+    assert oct_body["entries"][0]["name"] == "Alpha"
+    assert oct_body["entries"][1]["name"] == "Bravo"

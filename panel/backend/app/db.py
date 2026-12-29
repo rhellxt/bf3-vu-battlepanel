@@ -204,6 +204,67 @@ class RankingStore:
             )
         return result
 
+    def get_available_ranking_months(self) -> list[str]:
+        current = current_month_key()
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT month FROM monthly_stats ORDER BY month DESC"
+            ).fetchall()
+        months = [str(row["month"]) for row in rows if row["month"]]
+        if current not in months:
+            months.insert(0, current)
+        months.sort(reverse=True)
+        return months
+
+    def get_monthly_champions(
+        self,
+        *,
+        exclude_current: bool = True,
+        limit: int = 24,
+    ) -> list[dict[str, Any]]:
+        current = current_month_key()
+        with self._lock, self._connect() as conn:
+            if exclude_current:
+                month_rows = conn.execute(
+                    "SELECT DISTINCT month FROM monthly_stats WHERE month < ? ORDER BY month DESC LIMIT ?",
+                    (current, max(1, min(limit, 60))),
+                ).fetchall()
+            else:
+                month_rows = conn.execute(
+                    "SELECT DISTINCT month FROM monthly_stats ORDER BY month DESC LIMIT ?",
+                    (max(1, min(limit, 60)),),
+                ).fetchall()
+
+            champions: list[dict[str, Any]] = []
+            for mrow in month_rows:
+                m = str(mrow["month"])
+                top = conn.execute(
+                    """
+                    SELECT player_name, kills, deaths, score, play_seconds, wins
+                    FROM monthly_stats
+                    WHERE month = ?
+                    ORDER BY score DESC, kills DESC, player_name ASC
+                    LIMIT 1
+                    """,
+                    (m,),
+                ).fetchone()
+                if top is None:
+                    continue
+                play_minutes = max(1.0, int(top["play_seconds"]) / 60.0)
+                spm = round(int(top["score"]) / play_minutes) if int(top["play_seconds"]) > 0 else 0
+                champions.append(
+                    {
+                        "month": m,
+                        "name": top["player_name"],
+                        "score": int(top["score"]),
+                        "kills": int(top["kills"]),
+                        "deaths": int(top["deaths"]),
+                        "spm": spm,
+                        "wins": int(top["wins"]),
+                    }
+                )
+        return champions
+
     def log_admin_action(self, username: str, action: str, detail: str) -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock, self._connect() as conn:

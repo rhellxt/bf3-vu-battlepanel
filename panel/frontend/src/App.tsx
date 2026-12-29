@@ -19,6 +19,7 @@ export default function App() {
   const [status, setStatus] = useState<ServerStatus | null>(null)
   const [clientPingMs, setClientPingMs] = useState<number | null>(null)
   const [rankings, setRankings] = useState<RankingsResponse | null>(null)
+  const [selectedRankingMonth, setSelectedRankingMonth] = useState<string | null>(null)
   const [countdown, setCountdown] = useState(300)
   const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null, role: null })
   const [audit, setAudit] = useState<AuditEntry[]>([])
@@ -93,15 +94,24 @@ export default function App() {
     }
   }, [])
 
-  const refreshRankings = useCallback(async () => {
+  const refreshRankings = useCallback(async (monthOverride?: string | null) => {
     try {
-      const data = await api.getRankings(20)
+      const targetMonth = monthOverride !== undefined ? monthOverride : selectedRankingMonth
+      const data = await api.getRankings(20, targetMonth ?? undefined)
       setRankings(data)
       setCountdown(data.next_update_seconds)
     } catch {
       // ignore transient error
     }
-  }, [])
+  }, [selectedRankingMonth])
+
+  const handleSelectRankingMonth = useCallback(
+    (month: string | null) => {
+      setSelectedRankingMonth(month)
+      void refreshRankings(month)
+    },
+    [refreshRankings],
+  )
 
   const refreshAudit = useCallback(async () => {
     try {
@@ -282,8 +292,10 @@ export default function App() {
             <RankingCard
               rankings={rankings}
               countdownSeconds={countdown}
+              selectedMonth={selectedRankingMonth}
               locale={locale}
               t={t}
+              onSelectMonth={handleSelectRankingMonth}
               onSelectPlayer={setSelectedPlayer}
             />
           </div>
@@ -340,8 +352,11 @@ export default function App() {
           <RankingCard
             rankings={rankings}
             countdownSeconds={countdown}
+            selectedMonth={selectedRankingMonth}
+            showChampions
             locale={locale}
             t={t}
+            onSelectMonth={handleSelectRankingMonth}
             onSelectPlayer={setSelectedPlayer}
           />
         )}
