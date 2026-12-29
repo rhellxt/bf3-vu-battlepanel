@@ -200,7 +200,9 @@ export function Header({
               </span>
               <span>
                 <span className="text-slate-500">{t.labelVersion}</span>{' '}
-                {meta?.vu_version ?? 'VU 1.0.0'}
+                {meta?.server_build
+                  ? `VU #${meta.server_build}`
+                  : (meta?.vu_version ?? 'VU 1.0.0')}
               </span>
               {auth.authenticated && meta?.join_address && (
                 <span>

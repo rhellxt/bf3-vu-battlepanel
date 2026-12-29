@@ -65,7 +65,7 @@ class ServerCollector:
     def set_pending_round_provider(self, provider: Callable[[], bool]) -> None:
         self._pending_round_provider = provider
 
-    def _meta(self, vu: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _meta(self, vu: dict[str, Any] | None = None, server_build: str = "") -> dict[str, Any]:
         overrides = self._store.get_panel_settings()
         live_mods = (vu or {}).get("running_mods") or []
         live_tick = (vu or {}).get("tickrate_live") or ""
@@ -78,6 +78,7 @@ class ServerCollector:
             "join_address": str(overrides.get("join_address") or self._settings.server_join_address),
             "tickrate": live_tick or self._settings.server_tickrate,
             "vu_version": self._settings.server_vu_version,
+            "server_build": server_build.strip(),
             "mods": list(live_mods) if live_mods else list(self._settings.server_mods),
             "rules": [str(r) for r in rules if str(r).strip()],
             "ranking_note": str(overrides.get("ranking_note") or ""),
@@ -194,7 +195,7 @@ class ServerCollector:
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "rcon_latency_ms": rcon_ms,
             "display_ping_ms": display_ping,
-            "meta": self._meta(vu_info),
+            "meta": self._meta(vu_info, server_build=str(raw.get("version") or "")),
             "server": server,
             "current_map_index": raw.get("current_map_index", -1),
             "next_map_index": raw.get("next_map_index", -1),

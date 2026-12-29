@@ -4,6 +4,7 @@ export interface ServerMeta {
   join_address: string
   tickrate: string
   vu_version: string
+  server_build?: string
   mods: string[]
   rules: string[]
   ranking_note?: string

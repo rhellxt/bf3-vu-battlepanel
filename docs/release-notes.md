@@ -4,6 +4,9 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Live VU Server Build in Header:** Exposed the live Frostbite/VU server build number from the
+  RCON `version` response (`meta.server_build`, e.g. `VU #21102`) in the header status bar with
+  fallback to `SERVER_VU_VERSION` when offline.
 - **Dual K/D Tracking (PvP vs Overall with Bots):** Added `pvp_kills` and `pvp_deaths` columns
   to `monthly_stats` (auto-migrated from `player.onKill` human-vs-human events) and displayed both
   **PvP K/D (no bots)** and **Overall K/D (with bots)** consistently across the Monthly Ranking
