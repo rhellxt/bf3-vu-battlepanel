@@ -536,32 +536,59 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
     # --- Admin RCON endpoints ---
 
+    def _describe_map_index(index: int) -> str:
+        snap = collector.get_snapshot()
+        map_list = snap.get("map_list") if isinstance(snap, dict) else None
+        if isinstance(map_list, list):
+            for entry in map_list:
+                if isinstance(entry, dict) and entry.get("index") == index:
+                    m_name = entry.get("map_name") or map_display_name(str(entry.get("map_id") or ""))
+                    g_label = entry.get("gamemode_label") or gamemode_display_name(str(entry.get("gamemode") or ""))
+                    return f"#{index} · {m_name} ({g_label})"
+        return f"#{index}"
+
+    def _describe_current_map() -> str:
+        snap = collector.get_snapshot()
+        server = snap.get("server") if isinstance(snap, dict) else None
+        if isinstance(server, dict) and server.get("map_id"):
+            m_name = server.get("map_name") or map_display_name(str(server.get("map_id") or ""))
+            g_label = server.get("gamemode_label") or gamemode_display_name(str(server.get("gamemode") or ""))
+            return f"{m_name} ({g_label})"
+        return "current map"
+
     @app.post("/api/admin/map/switch")
     def admin_switch_map(body: MapIndexRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        target_label = _describe_map_index(body.index)
         run_rcon_or_502("mapList.setNextMapIndex", str(body.index))
         run_rcon_or_502("mapList.runNextRound")
-        store.log_admin_action(admin, "map.switch", f"index={body.index}")
+        store.log_admin_action(admin, "map.switch", target_label)
         collector.poll_once()
         return {"ok": True, "index": body.index}
 
     @app.post("/api/admin/map/next")
     def admin_set_next_map(body: MapIndexRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        target_label = _describe_map_index(body.index)
         run_rcon_or_502("mapList.setNextMapIndex", str(body.index))
-        store.log_admin_action(admin, "map.next", f"index={body.index}")
+        store.log_admin_action(admin, "map.next", f"next → {target_label}")
         collector.poll_once()
         return {"ok": True, "index": body.index}
 
     @app.post("/api/admin/round/restart")
     def admin_restart_round(admin: str = Depends(require_admin)) -> dict[str, Any]:
+        curr_label = _describe_current_map()
         run_rcon_or_502("mapList.restartRound")
-        store.log_admin_action(admin, "round.restart", "restarted current round")
+        store.log_admin_action(admin, "round.restart", f"restarted {curr_label}")
         collector.poll_once()
         return {"ok": True}
 
     @app.post("/api/admin/round/next")
     def admin_next_round(admin: str = Depends(require_admin)) -> dict[str, Any]:
+        snap = collector.get_snapshot()
+        curr_label = _describe_current_map()
+        next_idx = snap.get("next_map_index", -1) if isinstance(snap, dict) else -1
+        next_label = _describe_map_index(next_idx) if isinstance(next_idx, int) and next_idx >= 0 else "next map"
         run_rcon_or_502("mapList.runNextRound")
-        store.log_admin_action(admin, "round.next", "skipped to next round")
+        store.log_admin_action(admin, "round.next", f"{curr_label} → {next_label}")
         collector.poll_once()
         return {"ok": True}
 
@@ -650,20 +677,21 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         store.log_admin_action(
             admin,
             "maplist.add",
-            f"{body.map_id} {body.gamemode} x{body.rounds}"
-            + (f" @{body.index}" if body.index is not None else ""),
+            f"{map_display_name(body.map_id)} ({gamemode_display_name(body.gamemode)}) ×{body.rounds}"
+            + (f" @#{body.index}" if body.index is not None else ""),
         )
         collector.poll_once()
         return {"ok": True}
 
     @app.post("/api/admin/maplist/remove")
     def admin_maplist_remove(body: MapIndexRequest, admin: str = Depends(require_admin)) -> dict[str, Any]:
+        removed_label = _describe_map_index(body.index)
         run_rcon_or_502("mapList.remove", str(body.index))
         try:
             rcon.execute("mapList.save")
         except RconError:
             pass
-        store.log_admin_action(admin, "maplist.remove", f"index={body.index}")
+        store.log_admin_action(admin, "maplist.remove", removed_label)
         collector.poll_once()
         return {"ok": True}
 
@@ -691,7 +719,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         store.log_admin_action(
             admin,
             "maplist.move",
-            f"{target['map_id']} ({target['gamemode']}) {body.from_index} -> {body.to_index}",
+            f"{target['map_name']} ({target['gamemode_label']}) #{body.from_index} → #{body.to_index}",
         )
         collector.poll_once()
         return {"ok": True}
@@ -831,10 +859,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             str(body.squad_id),
             "true",
         )
+        team_label = "US" if body.team_id == 1 else "RU" if body.team_id == 2 else f"Team {body.team_id}"
         store.log_admin_action(
             admin,
             "player.move",
-            f"{body.player_name} -> team={body.team_id} squad={body.squad_id}",
+            f"{body.player_name} → {team_label} (squad {body.squad_id})",
         )
         collector.poll_once()
         return {"ok": True}

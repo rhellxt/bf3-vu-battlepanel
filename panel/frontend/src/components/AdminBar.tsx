@@ -201,25 +201,76 @@ export function AdminBar({
 
           {/* Audit log */}
           <section className="hud-card rounded-lg p-4">
-            <h3 className="hud-title text-sm font-bold text-white">{t.adminAuditTitle}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="hud-title text-sm font-bold text-white">{t.adminAuditTitle}</h3>
+              {auditEntries.length > 0 && (
+                <span className="font-mono text-[10px] text-slate-400">
+                  {auditEntries.length} {locale === 'pt-BR' ? 'registros' : 'entries'}
+                </span>
+              )}
+            </div>
             <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
               {auditEntries.length === 0 ? (
                 <p className="py-6 text-center text-xs text-slate-500">{t.adminAuditEmpty}</p>
               ) : (
-                auditEntries.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-start justify-between gap-2 rounded border border-[#182b3c] bg-[#0a131c]/80 px-2.5 py-1.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono font-semibold text-cyan-300">{entry.action}</span>{' '}
-                      <span className="text-slate-300">{entry.detail}</span>
+                auditEntries.map((entry) => {
+                  const actionColor =
+                    entry.action.startsWith('player.ban') ||
+                    entry.action.startsWith('player.kick') ||
+                    entry.action.startsWith('ban.') ||
+                    entry.action === 'server.restart'
+                      ? 'border-red-500/35 bg-red-500/10 text-red-300'
+                      : entry.action.startsWith('map') || entry.action.startsWith('round')
+                        ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
+                        : entry.action.startsWith('message')
+                          ? 'border-[#f26b1d]/40 bg-[#f26b1d]/15 text-orange-200'
+                          : entry.action.startsWith('funbots')
+                            ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                            : entry.action === 'login' ||
+                                entry.action.startsWith('users.') ||
+                                entry.action.startsWith('auth.')
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                              : 'border-slate-600/40 bg-slate-800/60 text-slate-200'
+
+                  const ts = new Date(entry.created_at)
+                  const dateLabel = Number.isNaN(ts.getTime())
+                    ? entry.created_at
+                    : ts.toLocaleString(locale === 'pt-BR' ? 'pt-BR' : 'en-US', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })
+
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex flex-col gap-1 rounded border border-[#182b3c] bg-[#0a131c]/80 px-2.5 py-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded border border-[#24415a] bg-[#0f1f2e] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                            {entry.username || 'admin'}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${actionColor}`}
+                          >
+                            {entry.action}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                          {dateLabel}
+                        </span>
+                      </div>
+                      {entry.detail && (
+                        <div className="break-words pl-0.5 text-[11px] text-slate-300">
+                          {entry.detail}
+                        </div>
+                      )}
                     </div>
-                    <span className="shrink-0 font-mono text-[10px] text-slate-500">
-                      {new Date(entry.created_at).toLocaleTimeString(locale)}
-                    </span>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
           </section>

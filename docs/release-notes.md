@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Richer Admin Audit Log:** Displayed the acting admin username, color-coded action category
+  badges, and full date+time timestamps in the Admin Actions History panel, and enriched backend
+  audit entries (`map.switch`, `map.next`, `round.restart`, `round.next`, `maplist.*`,
+  `player.move`) with human-readable map names, gamemode labels, and team names.
 - **Deep-Linking & Shareable URLs:** Added client-side History API routing (`router.ts`) so every
   section (`/`, `/scoreboard`, `/maps`, `/ranking?month=YYYY-MM`, `/reports`, `/rules`, `/guide`,
   `/admin`) and shareable detail modal (`/reports/:id`, `/players/:name`) has its own URL with
