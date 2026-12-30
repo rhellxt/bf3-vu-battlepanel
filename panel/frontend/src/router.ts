@@ -10,7 +10,6 @@ export interface ParsedRoute {
 const TAB_TO_PATH: Record<ActiveTab, string> = {
   dashboard: '/',
   scoreboard: '/scoreboard',
-  maps: '/maps',
   ranking: '/ranking',
   arsenal: '/arsenal',
   reports: '/reports',
@@ -23,8 +22,8 @@ const PATH_TO_TAB: Record<string, ActiveTab> = {
   '/': 'dashboard',
   '/dashboard': 'dashboard',
   '/scoreboard': 'scoreboard',
-  '/maps': 'maps',
-  '/map-rotation': 'maps',
+  '/maps': 'dashboard',
+  '/map-rotation': 'dashboard',
   '/ranking': 'ranking',
   '/arsenal': 'arsenal',
   '/reports': 'reports',

@@ -94,7 +94,6 @@ export default function App() {
       const tabTitles: Record<Exclude<ActiveTab, 'dashboard'>, string> = isPt
         ? {
             scoreboard: 'Placar ao Vivo',
-            maps: 'Rotação de Mapas',
             ranking: 'Ranking Mensal',
             arsenal: 'Arsenal',
             reports: 'Battle Reports',
@@ -104,7 +103,6 @@ export default function App() {
           }
         : {
             scoreboard: 'Live Scoreboard',
-            maps: 'Map Rotation',
             ranking: 'Monthly Ranking',
             arsenal: 'Arsenal',
             reports: 'Battle Reports',
@@ -448,23 +446,6 @@ export default function App() {
               onSelectPlayer={handleOpenPlayer}
             />
             <LiveFeedCard locale={locale} onSelectPlayer={handleOpenPlayer} />
-          </div>
-        )}
-
-        {activeTab === 'maps' && (
-          <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
-            <MatchCard status={status} t={t} />
-            <MapRotationCard
-              status={status}
-              isAdmin={auth.authenticated}
-              busy={busy}
-              t={t}
-              expandedFull
-              onSwitchMap={(idx) => void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)}
-              onSetNextMap={(idx) =>
-                void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
-              }
-            />
           </div>
         )}
 

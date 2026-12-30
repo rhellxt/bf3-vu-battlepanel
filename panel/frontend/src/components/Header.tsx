@@ -63,7 +63,6 @@ export function Header({
   const tabs: { id: ActiveTab; label: string }[] = [
     { id: 'dashboard', label: t.navDashboard },
     { id: 'scoreboard', label: t.navScoreboard },
-    { id: 'maps', label: t.navMaps },
     { id: 'ranking', label: t.navRanking },
     { id: 'arsenal', label: t.navArsenal },
     { id: 'reports', label: t.navReports },

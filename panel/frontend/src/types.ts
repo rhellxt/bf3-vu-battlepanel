@@ -147,7 +147,6 @@ export interface AuditEntry {
 export type ActiveTab =
   | 'dashboard'
   | 'scoreboard'
-  | 'maps'
   | 'ranking'
   | 'arsenal'
   | 'reports'
