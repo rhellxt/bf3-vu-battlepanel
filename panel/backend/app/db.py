@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import sqlite3
@@ -137,6 +137,20 @@ class RankingStore:
                     updated_at TEXT NOT NULL,
                     entries_json TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS server_activity (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recorded_at TEXT NOT NULL,
+                    human_count INTEGER NOT NULL DEFAULT 0,
+                    bot_count INTEGER NOT NULL DEFAULT 0,
+                    map_id TEXT NOT NULL DEFAULT '',
+                    map_name TEXT NOT NULL DEFAULT '',
+                    gamemode TEXT NOT NULL DEFAULT '',
+                    gamemode_label TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_server_activity_time
+                    ON server_activity (recorded_at DESC);
                 """
             )
             # Idempotent schema migration for monthly PvP K/D tracking
@@ -1174,3 +1188,242 @@ class RankingStore:
                     cur = conn.execute(f"DELETE FROM {table}")
                     deleted[table] = max(0, int(cur.rowcount))
         return deleted
+
+    def record_activity_sample(
+        self,
+        *,
+        human_count: int,
+        bot_count: int,
+        map_id: str,
+        map_name: str,
+        gamemode: str,
+        gamemode_label: str,
+        recorded_at: str | None = None,
+    ) -> None:
+        now_dt = datetime.now(timezone.utc)
+        now_iso = recorded_at or now_dt.isoformat()
+        cutoff_iso = (now_dt - timedelta(days=30)).isoformat()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO server_activity
+                    (recorded_at, human_count, bot_count, map_id, map_name, gamemode, gamemode_label)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now_iso,
+                    max(0, int(human_count)),
+                    max(0, int(bot_count)),
+                    str(map_id or ""),
+                    str(map_name or ""),
+                    str(gamemode or ""),
+                    str(gamemode_label or ""),
+                ),
+            )
+            conn.execute("DELETE FROM server_activity WHERE recorded_at < ?", (cutoff_iso,))
+
+    def get_activity_summary(self, hours: int = 24) -> dict[str, Any]:
+        clamped_hours = max(1, min(int(hours), 24 * 30))
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=clamped_hours)).isoformat()
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT recorded_at, human_count, bot_count, map_id, map_name, gamemode, gamemode_label
+                FROM server_activity
+                WHERE recorded_at >= ?
+                ORDER BY recorded_at ASC
+                """,
+                (cutoff_iso,),
+            ).fetchall()
+
+        raw_points = [
+            {
+                "recorded_at": str(r["recorded_at"]),
+                "human_count": int(r["human_count"]),
+                "bot_count": int(r["bot_count"]),
+                "map_id": str(r["map_id"]),
+                "map_name": str(r["map_name"]),
+                "gamemode": str(r["gamemode"]),
+                "gamemode_label": str(r["gamemode_label"]),
+            }
+            for r in rows
+        ]
+
+        if not raw_points:
+            return {
+                "hours": clamped_hours,
+                "total_samples": 0,
+                "peak_humans": 0,
+                "avg_humans": 0.0,
+                "points": [],
+                "top_maps": [],
+            }
+
+        peak_humans = max(p["human_count"] for p in raw_points)
+        avg_humans = round(sum(p["human_count"] for p in raw_points) / len(raw_points), 1)
+
+        # Downsample into hourly buckets if > 48h to keep charts crisp
+        if clamped_hours > 48 and len(raw_points) > 120:
+            buckets: dict[str, dict[str, Any]] = {}
+            for p in raw_points:
+                hour_key = p["recorded_at"][:13] + ":00:00+00:00"
+                b = buckets.get(hour_key)
+                if b is None:
+                    buckets[hour_key] = {
+                        "recorded_at": hour_key,
+                        "human_count": p["human_count"],
+                        "bot_count": p["bot_count"],
+                        "map_id": p["map_id"],
+                        "map_name": p["map_name"],
+                        "gamemode_label": p["gamemode_label"],
+                    }
+                else:
+                    if p["human_count"] > b["human_count"]:
+                        b["human_count"] = p["human_count"]
+                        b["map_id"] = p["map_id"]
+                        b["map_name"] = p["map_name"]
+                        b["gamemode_label"] = p["gamemode_label"]
+                    if p["bot_count"] > b["bot_count"]:
+                        b["bot_count"] = p["bot_count"]
+            points = list(buckets.values())
+        else:
+            points = raw_points[-180:]
+
+        # Top maps by activity
+        map_agg: dict[str, dict[str, Any]] = {}
+        for p in raw_points:
+            mid = p["map_id"] or p["map_name"]
+            if not mid:
+                continue
+            entry = map_agg.get(mid)
+            if entry is None:
+                entry = {
+                    "map_id": p["map_id"],
+                    "map_name": p["map_name"] or p["map_id"],
+                    "samples": 0,
+                    "human_sum": 0,
+                    "peak_humans": 0,
+                }
+                map_agg[mid] = entry
+            entry["samples"] += 1
+            entry["human_sum"] += p["human_count"]
+            if p["human_count"] > entry["peak_humans"]:
+                entry["peak_humans"] = p["human_count"]
+
+        top_maps = [
+            {
+                "map_id": v["map_id"],
+                "map_name": v["map_name"],
+                "samples": v["samples"],
+                "avg_humans": round(v["human_sum"] / v["samples"], 1),
+                "peak_humans": v["peak_humans"],
+            }
+            for v in sorted(
+                map_agg.values(),
+                key=lambda x: (x["human_sum"], x["peak_humans"], x["samples"]),
+                reverse=True,
+            )[:8]
+        ]
+
+        return {
+            "hours": clamped_hours,
+            "total_samples": len(raw_points),
+            "peak_humans": peak_humans,
+            "avg_humans": avg_humans,
+            "points": points,
+            "top_maps": top_maps,
+        }
+
+    def list_known_players(self, limit: int = 150) -> list[str]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT player_name, MAX(last_seen) AS seen
+                FROM (
+                    SELECT player_name, last_seen FROM monthly_stats
+                    UNION ALL
+                    SELECT player_name, last_seen FROM player_combat_profile
+                )
+                GROUP BY LOWER(player_name)
+                ORDER BY seen DESC, player_name ASC
+                LIMIT ?
+                """,
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+        return [str(r["player_name"]) for r in rows if str(r["player_name"]).strip()]
+
+    def compare_players(
+        self,
+        player_a: str,
+        player_b: str,
+        month: str | None = None,
+    ) -> dict[str, Any]:
+        prof_a = self.get_player_profile(player_a, month=month)
+        prof_b = self.get_player_profile(player_b, month=month)
+        name_a = str(prof_a.get("player_name") or player_a).strip().lower()
+        name_b = str(prof_b.get("player_name") or player_b).strip().lower()
+
+        a_kills_b = 0
+        b_kills_a = 0
+        with self._lock, self._connect() as conn:
+            row_ab = conn.execute(
+                """
+                SELECT COALESCE(SUM(kills), 0) AS c
+                FROM player_rivalries
+                WHERE LOWER(killer_name) = ? AND LOWER(victim_name) = ?
+                """,
+                (name_a, name_b),
+            ).fetchone()
+            row_ba = conn.execute(
+                """
+                SELECT COALESCE(SUM(kills), 0) AS c
+                FROM player_rivalries
+                WHERE LOWER(killer_name) = ? AND LOWER(victim_name) = ?
+                """,
+                (name_b, name_a),
+            ).fetchone()
+            a_kills_b = int(row_ab["c"]) if row_ab else 0
+            b_kills_a = int(row_ba["c"]) if row_ba else 0
+
+        return {
+            "player_a": prof_a,
+            "player_b": prof_b,
+            "head_to_head": {
+                "a_kills_b": a_kills_b,
+                "b_kills_a": b_kills_a,
+                "total": a_kills_b + b_kills_a,
+            },
+        }
+
+    def get_auto_messages_config(self) -> dict[str, Any]:
+        settings = self.get_panel_settings()
+        raw = settings.get("auto_messages")
+        if not isinstance(raw, dict):
+            raw = {}
+        messages = raw.get("messages")
+        if not isinstance(messages, list):
+            messages = []
+        return {
+            "enabled": bool(raw.get("enabled", False)),
+            "interval_minutes": max(1, min(int(raw.get("interval_minutes", 10) or 10), 180)),
+            "kind": "yell" if str(raw.get("kind", "say")) == "yell" else "say",
+            "yell_duration": max(2, min(int(raw.get("yell_duration", 8) or 8), 30)),
+            "min_humans": max(0, min(int(raw.get("min_humans", 1) or 0), 64)),
+            "messages": [str(m).strip() for m in messages if str(m).strip()][:30],
+        }
+
+    def set_auto_messages_config(self, cfg_data: dict[str, Any]) -> dict[str, Any]:
+        clean = {
+            "enabled": bool(cfg_data.get("enabled", False)),
+            "interval_minutes": max(1, min(int(cfg_data.get("interval_minutes", 10) or 10), 180)),
+            "kind": "yell" if str(cfg_data.get("kind", "say")) == "yell" else "say",
+            "yell_duration": max(2, min(int(cfg_data.get("yell_duration", 8) or 8), 30)),
+            "min_humans": max(0, min(int(cfg_data.get("min_humans", 1) or 0), 64)),
+            "messages": [
+                str(m).replace("\r", " ").replace("\n", " ").strip()[:200]
+                for m in (cfg_data.get("messages") or [])
+                if str(m).strip()
+            ][:30],
+        }
+        self.set_panel_settings({"auto_messages": clean})
+        return clean

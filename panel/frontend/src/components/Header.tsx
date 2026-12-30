@@ -1,4 +1,4 @@
-import { Globe, Lock, LogOut, ShieldCheck } from 'lucide-react'
+import { ExternalLink, Globe, Lock, LogOut, ShieldCheck } from 'lucide-react'
 import { BattlePanelLogo } from './BattlePanelLogo'
 import type { Locale, Messages } from '../i18n'
 import type { ActiveTab, AuthState, ServerStatus } from '../types'
@@ -217,28 +217,70 @@ export function Header({
 
       {/* Navigation Tabs */}
       <nav className="border-t border-[#142535] bg-[#0a131c]/90">
-        <div className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-4">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                onClick={() => onSelectTab(tab.id)}
-                className={`hud-title relative whitespace-nowrap px-4 py-2.5 text-xs font-semibold tracking-[0.12em] transition ${
-                  active
-                    ? 'text-cyan-300'
-                    : tab.id === 'admin'
-                      ? 'text-[#f26b1d] hover:text-orange-300'
-                      : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {tab.label}
-                {active && (
-                  <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
-                )}
-              </button>
-            )
-          })}
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 overflow-x-auto px-4">
+          <div className="flex gap-1">
+            {tabs.map((tab) => {
+              const active = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => onSelectTab(tab.id)}
+                  className={`hud-title relative whitespace-nowrap px-4 py-2.5 text-xs font-semibold tracking-[0.12em] transition ${
+                    active
+                      ? 'text-cyan-300'
+                      : tab.id === 'admin'
+                        ? 'text-[#f26b1d] hover:text-orange-300'
+                        : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                  {active && (
+                    <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          {(meta?.community_links?.discord_url ||
+            meta?.community_links?.whatsapp_url ||
+            meta?.community_links?.website_url) && (
+            <div className="flex shrink-0 items-center gap-1.5 py-1.5">
+              {meta?.community_links?.discord_url && (
+                <a
+                  href={meta.community_links.discord_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-indigo-300 transition hover:bg-indigo-500/25"
+                >
+                  DISCORD
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              )}
+              {meta?.community_links?.whatsapp_url && (
+                <a
+                  href={meta.community_links.whatsapp_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  WHATSAPP
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              )}
+              {meta?.community_links?.website_url && (
+                <a
+                  href={meta.community_links.website_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
+                >
+                  SITE
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              )}
+            </div>
+          )}
         </div>
       </nav>
     </header>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import { ActivityChartCard } from './components/ActivityChartCard'
 import { AdminBar } from './components/AdminBar'
 import { AdminSettingsPanel } from './components/AdminSettingsPanel'
 import { BattleReportsView } from './components/BattleReportsView'
@@ -10,6 +11,7 @@ import { LiveFeedCard } from './components/LiveFeedCard'
 import { LoginModal } from './components/LoginModal'
 import { MapRotationCard } from './components/MapRotationCard'
 import { MatchCard } from './components/MatchCard'
+import { PlayerCompareCard } from './components/PlayerCompareCard'
 import { PlayerStatsModal } from './components/PlayerStatsModal'
 import { RankingCard } from './components/RankingCard'
 import { RulesView } from './components/RulesView'
@@ -348,64 +350,68 @@ export default function App() {
         )}
 
         {activeTab === 'dashboard' && (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[340px_minmax(0,1fr)_360px]">
-            <div className="flex min-w-0 flex-col gap-4">
-              <MatchCard status={status} t={t} />
-              <MapRotationCard
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[340px_minmax(0,1fr)_360px]">
+              <div className="flex min-w-0 flex-col gap-4">
+                <MatchCard status={status} t={t} />
+                <MapRotationCard
+                  status={status}
+                  isAdmin={auth.authenticated}
+                  busy={busy}
+                  t={t}
+                  onSwitchMap={(idx) =>
+                    void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)
+                  }
+                  onSetNextMap={(idx) =>
+                    void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
+                  }
+                />
+              </div>
+
+              <ScoreboardCard
                 status={status}
                 isAdmin={auth.authenticated}
                 busy={busy}
+                locale={locale}
                 t={t}
-                onSwitchMap={(idx) =>
-                  void runAdmin(() => api.switchMap(idx), t.toastSwitchingMap)
+                onMovePlayer={(name, team) =>
+                  void runAdmin(
+                    () => api.movePlayer(name, team),
+                    t.toastPlayerMoved(name, team === 1 ? t.teamUS : t.teamRU),
+                  )
                 }
-                onSetNextMap={(idx) =>
-                  void runAdmin(() => api.setNextMap(idx), t.toastNextMapUpdated)
+                onKillPlayer={(name) =>
+                  void runAdmin(() => api.killPlayer(name), t.toastPlayerKilled(name))
                 }
+                onKickPlayer={(name) => {
+                  const reason = window.prompt(t.promptKickReason(name), t.promptKickDefault)
+                  if (reason !== null) {
+                    void runAdmin(
+                      () => api.kickPlayer(name, reason || 'Admin kick'),
+                      t.toastPlayerKicked(name),
+                    )
+                  }
+                }}
+                onBanPlayer={handleBanPlayer}
+                onSelectPlayer={handleOpenPlayer}
+              />
+
+              <HallOfFameCard
+                rankings={rankings}
+                locale={locale}
+                t={t}
+                onOpenRanking={(month) => {
+                  if (month !== undefined) {
+                    setSelectedRankingMonth(month)
+                    void refreshRankings(month)
+                  }
+                  handleSelectTab('ranking', month)
+                }}
+                onSelectPlayer={handleOpenPlayer}
               />
             </div>
 
-            <ScoreboardCard
-              status={status}
-              isAdmin={auth.authenticated}
-              busy={busy}
-              locale={locale}
-              t={t}
-              onMovePlayer={(name, team) =>
-                void runAdmin(
-                  () => api.movePlayer(name, team),
-                  t.toastPlayerMoved(name, team === 1 ? t.teamUS : t.teamRU),
-                )
-              }
-              onKillPlayer={(name) =>
-                void runAdmin(() => api.killPlayer(name), t.toastPlayerKilled(name))
-              }
-              onKickPlayer={(name) => {
-                const reason = window.prompt(t.promptKickReason(name), t.promptKickDefault)
-                if (reason !== null) {
-                  void runAdmin(
-                    () => api.kickPlayer(name, reason || 'Admin kick'),
-                    t.toastPlayerKicked(name),
-                  )
-                }
-              }}
-              onBanPlayer={handleBanPlayer}
-              onSelectPlayer={handleOpenPlayer}
-            />
-
-            <HallOfFameCard
-              rankings={rankings}
-              locale={locale}
-              t={t}
-              onOpenRanking={(month) => {
-                if (month !== undefined) {
-                  setSelectedRankingMonth(month)
-                  void refreshRankings(month)
-                }
-                handleSelectTab('ranking', month)
-              }}
-              onSelectPlayer={handleOpenPlayer}
-            />
+            <ActivityChartCard locale={locale} />
           </div>
         )}
 
@@ -460,16 +466,23 @@ export default function App() {
         )}
 
         {activeTab === 'ranking' && (
-          <RankingCard
-            rankings={rankings}
-            countdownSeconds={countdown}
-            selectedMonth={selectedRankingMonth}
-            showChampions
-            locale={locale}
-            t={t}
-            onSelectMonth={handleSelectRankingMonth}
-            onSelectPlayer={handleOpenPlayer}
-          />
+          <div className="space-y-4">
+            <RankingCard
+              rankings={rankings}
+              countdownSeconds={countdown}
+              selectedMonth={selectedRankingMonth}
+              showChampions
+              locale={locale}
+              t={t}
+              onSelectMonth={handleSelectRankingMonth}
+              onSelectPlayer={handleOpenPlayer}
+            />
+            <PlayerCompareCard
+              locale={locale}
+              selectedMonth={selectedRankingMonth}
+              onSelectPlayer={handleOpenPlayer}
+            />
+          </div>
         )}
 
         {activeTab === 'reports' && (

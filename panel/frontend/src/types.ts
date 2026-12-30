@@ -13,6 +13,11 @@ export interface ServerMeta {
   bot_difficulty: string
   fps?: number | null
   frequency_mode?: string
+  community_links?: {
+    discord_url?: string
+    whatsapp_url?: string
+    website_url?: string
+  }
 }
 
 export interface ServerInfo {
@@ -157,6 +162,9 @@ export interface AdminSettingsResponse {
     footer_text: string
     rules: string[]
     ranking_note: string
+    discord_url?: string
+    whatsapp_url?: string
+    website_url?: string
   }
   startup_sync_enabled: boolean
   pelican_restart_configured: boolean
@@ -355,4 +363,51 @@ export interface FunBotsConfigResponse {
   available: boolean
   difficulty_label: string
   config: Record<string, string>
+}
+
+export interface ActivityPoint {
+  recorded_at: string
+  human_count: number
+  bot_count: number
+  map_id: string
+  map_name: string
+  gamemode_label: string
+}
+
+export interface ActivityTopMap {
+  map_id: string
+  map_name: string
+  samples: number
+  avg_humans: number
+  peak_humans: number
+}
+
+export interface ActivitySummaryResponse {
+  hours: number
+  total_samples: number
+  peak_humans: number
+  avg_humans: number
+  points: ActivityPoint[]
+  top_maps: ActivityTopMap[]
+}
+
+export interface PlayerCompareResponse {
+  player_a: PlayerProfileResponse
+  player_b: PlayerProfileResponse
+  head_to_head: {
+    a_kills_b: number
+    b_kills_a: number
+    total: number
+  }
+}
+
+export interface AutoMessagesResponse {
+  enabled: boolean
+  interval_minutes: number
+  kind: 'say' | 'yell'
+  yell_duration: number
+  min_humans: number
+  messages: string[]
+  last_sent_at: string | null
+  next_index: number
 }

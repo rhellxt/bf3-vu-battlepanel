@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Map as MapIcon,
+  Megaphone,
   MonitorPlay,
   Package,
   Power,
@@ -27,6 +28,7 @@ import { api } from '../api'
 import type { Locale, Messages } from '../i18n'
 import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, PlayerInfo, UserRole } from '../types'
 import { AdminBanManager, AdminMapListManager } from './AdminBanMapManager'
+import { AdminAutoMessagesManager } from './AdminAutoMessagesManager'
 import { AdminBar } from './AdminBar'
 import { AdminFunBotsManager } from './AdminFunBotsManager'
 import { AdminVuLoadingManager } from './AdminVuLoadingManager'
@@ -37,6 +39,7 @@ type AdminSection =
   | 'maplist'
   | 'funbots'
   | 'vuloading'
+  | 'automessages'
   | 'branding'
   | 'gameplay'
   | 'mods'
@@ -181,6 +184,9 @@ export function AdminSettingsPanel({
   const [footerText, setFooterText] = useState('')
   const [rulesText, setRulesText] = useState('')
   const [rankingNote, setRankingNote] = useState('')
+  const [discordUrl, setDiscordUrl] = useState('')
+  const [whatsappUrl, setWhatsappUrl] = useState('')
+  const [websiteUrl, setWebsiteUrl] = useState('')
   const [bannerDraftDataUrl, setBannerDraftDataUrl] = useState<string | null>(null)
   const [bannerDraftSizeKb, setBannerDraftSizeKb] = useState<number>(0)
   const [bannerCacheBust, setBannerCacheBust] = useState<number>(() => Date.now())
@@ -215,6 +221,9 @@ export function AdminSettingsPanel({
       setFooterText(data.panel.footer_text)
       setRulesText(data.panel.rules.join('\n'))
       setRankingNote(data.panel.ranking_note)
+      setDiscordUrl(data.panel.discord_url ?? '')
+      setWhatsappUrl(data.panel.whatsapp_url ?? '')
+      setWebsiteUrl(data.panel.website_url ?? '')
       setSoldierHealth(data.vars['vars.soldierHealth'] ?? '100')
       setBulletDamage(data.vars['vars.bulletDamage'] ?? '100')
       setTicketPct(data.vars['vars.gameModeCounter'] ?? '100')
@@ -280,6 +289,9 @@ export function AdminSettingsPanel({
         footer_text: footerText,
         rules,
         ranking_note: rankingNote,
+        discord_url: discordUrl,
+        whatsapp_url: whatsappUrl,
+        website_url: websiteUrl,
       })
       const suffix = res.synced_startup
         ? isPt
@@ -641,6 +653,7 @@ export function AdminSettingsPanel({
       ? [
           { id: 'funbots' as AdminSection, label: 'FUN-BOTS', icon: Bot },
           { id: 'vuloading' as AdminSection, label: 'VU-LOADING', icon: MonitorPlay },
+          { id: 'automessages' as AdminSection, label: isPt ? 'AUTO-MSG & MAPVOTE' : 'AUTO-MSG & MAPVOTE', icon: Megaphone },
           { id: 'branding' as AdminSection, label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
           { id: 'gameplay' as AdminSection, label: isPt ? 'GAMEPLAY & PRESETS' : 'GAMEPLAY & PRESETS', icon: Gamepad2 },
           { id: 'mods' as AdminSection, label: isPt ? 'MODS & SPECS' : 'MODS & SPECS', icon: Package },
@@ -717,7 +730,8 @@ export function AdminSettingsPanel({
             section !== 'bans' &&
             section !== 'maplist' &&
             section !== 'funbots' &&
-            section !== 'vuloading' && (
+            section !== 'vuloading' &&
+            section !== 'automessages' && (
             <button
               onClick={() => void (section === 'users' ? loadUsers() : loadSettings())}
               disabled={loading}
@@ -769,6 +783,15 @@ export function AdminSettingsPanel({
           mapList={mapList}
           onNotify={onNotify}
           onRefreshStatus={onRefreshStatus}
+          onRefreshAudit={onRefreshAudit}
+        />
+      )}
+
+      {/* SECTION: Scheduled Auto-Messages & MapVote */}
+      {section === 'automessages' && isSuperadmin && (
+        <AdminAutoMessagesManager
+          locale={locale}
+          onNotify={onNotify}
           onRefreshAudit={onRefreshAudit}
         />
       )}
@@ -955,6 +978,45 @@ export function AdminSettingsPanel({
                   }
                   className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
                 />
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    Discord URL
+                  </label>
+                  <input
+                    type="url"
+                    value={discordUrl}
+                    onChange={(e) => setDiscordUrl(e.target.value)}
+                    placeholder="https://discord.gg/..."
+                    className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    WhatsApp URL
+                  </label>
+                  <input
+                    type="url"
+                    value={whatsappUrl}
+                    onChange={(e) => setWhatsappUrl(e.target.value)}
+                    placeholder="https://chat.whatsapp.com/..."
+                    className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    {isPt ? 'Site / Grupo URL' : 'Website URL'}
+                  </label>
+                  <input
+                    type="url"
+                    value={websiteUrl}
+                    onChange={(e) => setWebsiteUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                </div>
               </div>
             </div>
 

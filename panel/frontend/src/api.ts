@@ -1,8 +1,10 @@
 import type {
+  ActivitySummaryResponse,
   AdminSettingsResponse,
   AdminUserEntry,
   AuditEntry,
   AuthState,
+  AutoMessagesResponse,
   BanEntry,
   BattleReportDetail,
   BattleReportSummary,
@@ -11,6 +13,7 @@ import type {
   MapListPreset,
   MapListPresetItem,
   MapsCatalogResponse,
+  PlayerCompareResponse,
   PlayerProfileResponse,
   RankingsResponse,
   ServerStatus,
@@ -200,6 +203,9 @@ export const api = {
     footer_text?: string
     rules?: string[]
     ranking_note?: string
+    discord_url?: string
+    whatsapp_url?: string
+    website_url?: string
     sync_server_name?: boolean
   }) =>
     request<{ ok: boolean; synced_rcon: boolean; synced_startup: boolean }>(
@@ -327,5 +333,36 @@ export const api = {
     request<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ current_password, new_password }),
+    }),
+  getActivity: (hours: 24 | 168 = 24) =>
+    request<ActivitySummaryResponse>(`/api/activity?hours=${hours}`),
+  listPlayers: (limit = 150) =>
+    request<{ players: string[] }>(`/api/players/list?limit=${limit}`),
+  comparePlayers: (a: string, b: string, month?: string | null) => {
+    const params = new URLSearchParams({ a, b })
+    if (month) params.set('month', month)
+    return request<PlayerCompareResponse>(`/api/players/compare?${params.toString()}`)
+  },
+  getAutoMessages: () => request<AutoMessagesResponse>('/api/admin/auto-messages'),
+  updateAutoMessages: (payload: {
+    enabled: boolean
+    interval_minutes: number
+    kind: 'say' | 'yell'
+    yell_duration: number
+    min_humans: number
+    messages: string[]
+  }) =>
+    request<AutoMessagesResponse & { ok: boolean }>('/api/admin/auto-messages', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  testAutoMessage: (payload: { message: string; kind: 'say' | 'yell'; yell_duration?: number }) =>
+    request<{ ok: boolean }>('/api/admin/auto-messages/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  startMapVote: () =>
+    request<{ ok: boolean }>('/api/admin/mapvote/start', {
+      method: 'POST',
     }),
 }

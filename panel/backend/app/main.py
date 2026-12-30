@@ -95,6 +95,9 @@ ALLOWED_SERVER_VARS: set[str] = {
     "vu.SquadSize",
     "vu.TimeScale",
     "vu.ServerBanner",
+    "mapvote.limit",
+    "mapvote.randomize",
+    "mapvote.excludecurrentmap",
 }
 
 GAMEPLAY_PRESETS: dict[str, dict[str, str]] = {
@@ -296,7 +299,25 @@ class PanelSettingsRequest(BaseModel):
     footer_text: str | None = Field(default=None, max_length=240)
     rules: list[str] | None = Field(default=None, max_length=20)
     ranking_note: str | None = Field(default=None, max_length=600)
+    discord_url: str | None = Field(default=None, max_length=300)
+    whatsapp_url: str | None = Field(default=None, max_length=300)
+    website_url: str | None = Field(default=None, max_length=300)
     sync_server_name: bool = False
+
+
+class AutoMessagesRequest(BaseModel):
+    enabled: bool = False
+    interval_minutes: int = Field(default=10, ge=1, le=180)
+    kind: Literal["say", "yell"] = "say"
+    yell_duration: int = Field(default=8, ge=2, le=30)
+    min_humans: int = Field(default=1, ge=0, le=64)
+    messages: list[str] = Field(default_factory=list, max_length=30)
+
+
+class AutoMessagesTestRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=200)
+    kind: Literal["say", "yell"] = "say"
+    yell_duration: int = Field(default=8, ge=2, le=30)
 
 
 class ServerVarsRequest(BaseModel):
@@ -1002,6 +1023,9 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 if isinstance(panel_overrides.get("rules"), list)
                 else list(cfg.server_rules),
                 "ranking_note": panel_overrides.get("ranking_note") or "",
+                "discord_url": panel_overrides.get("discord_url") or "",
+                "whatsapp_url": panel_overrides.get("whatsapp_url") or "",
+                "website_url": panel_overrides.get("website_url") or "",
             },
             "startup_sync_enabled": bool(cfg.startup_txt_path and os.path.isfile(cfg.startup_txt_path)),
             "pelican_restart_configured": bool(
@@ -1153,6 +1177,16 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             updates["rules"] = cleaned_rules if cleaned_rules else None
         if body.ranking_note is not None:
             updates["ranking_note"] = body.ranking_note.strip() or None
+        for link_key, raw_val in (
+            ("discord_url", body.discord_url),
+            ("whatsapp_url", body.whatsapp_url),
+            ("website_url", body.website_url),
+        ):
+            if raw_val is not None:
+                v = raw_val.strip()
+                if v and not (v.startswith("http://") or v.startswith("https://")):
+                    raise HTTPException(status_code=400, detail=f"Invalid URL for {link_key}")
+                updates[link_key] = v or None
 
         saved = store.set_panel_settings(updates)
         synced_rcon = False
@@ -1623,6 +1657,61 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             f"{body.mod_name} -> {'enabled' if body.enabled else 'disabled'}",
         )
         return {"ok": True, "mod_name": body.mod_name, "enabled": body.enabled, "restart_required": True}
+
+    @app.get("/api/activity")
+    def get_activity(hours: int = 24) -> dict[str, Any]:
+        return store.get_activity_summary(hours=hours)
+
+    @app.get("/api/players/list")
+    def list_players(limit: int = 150) -> dict[str, Any]:
+        return {"players": store.list_known_players(limit=limit)}
+
+    @app.get("/api/players/compare")
+    def compare_players_endpoint(a: str, b: str, month: str | None = None) -> dict[str, Any]:
+        name_a = unquote(a).strip()
+        name_b = unquote(b).strip()
+        if not name_a or not name_b:
+            raise HTTPException(status_code=400, detail="Both player names (a and b) are required")
+        return store.compare_players(name_a, name_b, month=month)
+
+    @app.get("/api/admin/auto-messages")
+    def admin_get_auto_messages(_admin: str = Depends(require_superadmin)) -> dict[str, Any]:
+        cfg_data = store.get_auto_messages_config()
+        runtime = collector.get_auto_message_runtime()
+        return {**cfg_data, **runtime}
+
+    @app.put("/api/admin/auto-messages")
+    def admin_update_auto_messages(
+        body: AutoMessagesRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        saved = store.set_auto_messages_config(body.model_dump())
+        store.log_admin_action(
+            admin,
+            "automessages.update",
+            f"enabled={saved['enabled']} every={saved['interval_minutes']}m kind={saved['kind']} count={len(saved['messages'])}",
+        )
+        runtime = collector.get_auto_message_runtime()
+        return {"ok": True, **saved, **runtime}
+
+    @app.post("/api/admin/auto-messages/test")
+    def admin_test_auto_message(
+        body: AutoMessagesTestRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        msg = body.message.replace("\r", " ").replace("\n", " ").strip()
+        if body.kind == "yell":
+            run_rcon_or_502("admin.yell", msg, str(body.yell_duration), "all")
+        else:
+            run_rcon_or_502("admin.say", msg, "all")
+        store.log_admin_action(admin, "automessages.test", f"{body.kind}: {msg[:80]}")
+        return {"ok": True}
+
+    @app.post("/api/admin/mapvote/start")
+    def admin_start_mapvote(admin: str = Depends(require_admin)) -> dict[str, Any]:
+        run_rcon_or_502("mapvote.start")
+        store.log_admin_action(admin, "mapvote.start", "Triggered in-game map vote")
+        return {"ok": True}
 
     @app.post("/api/admin/server/restart")
     def admin_restart_server(

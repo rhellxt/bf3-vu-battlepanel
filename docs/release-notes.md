@@ -4,6 +4,19 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Scheduled In-Game Auto-Messages & VU-MapVote Integration:** Added a configurable rotating
+  announcement scheduler (`GET/PUT /api/admin/auto-messages`, `POST /api/admin/auto-messages/test`)
+  in `ServerCollector` supporting `admin.say` and `admin.yell`, interval in minutes, and minimum
+  human-player threshold. Installed `vu-mapvote` (`muppet99/BF3-Mods-Votemap`) for end-of-round
+  in-game map voting with live BattlePanel controls (`POST /api/admin/mapvote/start`,
+  `mapvote.limit`, `mapvote.randomize`, `mapvote.excludecurrentmap`) in **Admin → AUTO-MSG & MAPVOTE**.
+- **Server Activity Charts (24h/7d), 1v1 Player Comparator & Community Links:** Added periodic
+  SQLite activity sampling (`server_activity` table, `GET /api/activity?hours=24|168`) with an
+  interactive SVG timeline + most-played maps card on the Dashboard (`ActivityChartCard`), a
+  head-to-head 1v1 Player Comparator (`GET /api/players/list`, `GET /api/players/compare`,
+  `PlayerCompareCard`) on the Ranking tab using direct `player_rivalries` scores and combat metrics,
+  and optional Discord/WhatsApp/Website community link buttons in the Header configurable via
+  **Admin → Branding & Text**.
 - **VU-Loading 4K Loading Screen Integration:** Installed `VU-Loading` (V10) with an optional live
   RCON bridge (`vuloading.getConfig` / `vuloading.setConfig`), added backend `vu_loading.py`
   (`ext/Shared/config.lua` parser/writer + `GET/PUT /api/admin/vu-loading` +

@@ -83,6 +83,10 @@ Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `C
    default per-map 4K artwork from jsDelivr CDN, enhanced with an optional RCON bridge
    (`vuloading.getConfig` / `vuloading.setConfig`) for live management of `vars.serverDescription`,
    loading rules, and custom per-map images directly from BattlePanel.
+6. **`vu-mapvote`** *(`muppet99/BF3-Mods-Votemap`, based on `n4gi0s/vu-mapvote`)* — Lightweight
+   end-of-round WebUI map voting mod (`mapvote.limit`, `mapvote.randomize`,
+   `mapvote.excludecurrentmap`, `mapvote.start`) allowing players to vote for the next map from
+   `MapList.txt`, controllable from BattlePanel's **Admin → AUTO-MSG & MAPVOTE** tab.
 
 ## Frostbite 2 RCON protocol overview
 

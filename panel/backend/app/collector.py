@@ -58,6 +58,10 @@ class ServerCollector:
         self._pending_round_provider: Callable[[], bool] | None = None
         self._consecutive_poll_failures: int = 0
         self._last_rank_flush: float = time.monotonic()
+        self._last_activity_sample: float = 0.0
+        self._last_auto_msg_monotonic: float = 0.0
+        self._last_auto_msg_iso: str | None = None
+        self._auto_msg_index: int = 0
 
     def set_last_report_time_provider(self, provider: Callable[[], float]) -> None:
         self._last_report_time_provider = provider
@@ -87,6 +91,11 @@ class ServerCollector:
             "bot_difficulty": (vu or {}).get("bot_difficulty_live") or self._settings.bot_difficulty,
             "fps": (vu or {}).get("fps"),
             "frequency_mode": (vu or {}).get("frequency_mode") or "",
+            "community_links": {
+                "discord_url": str(overrides.get("discord_url") or ""),
+                "whatsapp_url": str(overrides.get("whatsapp_url") or ""),
+                "website_url": str(overrides.get("website_url") or ""),
+            },
         }
 
     def _offline_snapshot(self, error: str) -> dict[str, Any]:
@@ -170,6 +179,8 @@ class ServerCollector:
                 humans.append(p)
 
         self._accumulate_monthly_stats(server, humans, now, bot_count=len(bots))
+        self._maybe_record_activity(server, len(humans), len(bots), now)
+        self._maybe_send_auto_message(len(humans), now)
 
         us_players = sorted(
             [p for p in humans if p["team_id"] == 1],
@@ -327,6 +338,59 @@ class ServerCollector:
 
         if now - self._last_rank_flush >= self._settings.rank_flush_interval_seconds:
             self._last_rank_flush = now
+
+    def _maybe_record_activity(
+        self,
+        server: dict[str, Any],
+        human_count: int,
+        bot_count: int,
+        now: float,
+    ) -> None:
+        if self._last_activity_sample == 0.0 or (now - self._last_activity_sample) >= 300.0:
+            self._last_activity_sample = now
+            try:
+                self._store.record_activity_sample(
+                    human_count=human_count,
+                    bot_count=bot_count,
+                    map_id=str(server.get("map_id", "")),
+                    map_name=str(server.get("map_name", "")),
+                    gamemode=str(server.get("gamemode", "")),
+                    gamemode_label=str(server.get("gamemode_label", "")),
+                )
+            except Exception as exc:
+                logger.warning("Failed to record activity sample: %s", exc)
+
+    def _maybe_send_auto_message(self, human_count: int, now: float) -> None:
+        try:
+            cfg = self._store.get_auto_messages_config()
+        except Exception:
+            return
+        if not cfg["enabled"] or not cfg["messages"]:
+            return
+        if human_count < int(cfg["min_humans"]):
+            return
+        interval_sec = max(60.0, float(cfg["interval_minutes"]) * 60.0)
+        if self._last_auto_msg_monotonic > 0.0 and (now - self._last_auto_msg_monotonic) < interval_sec:
+            return
+        messages = cfg["messages"]
+        msg = messages[self._auto_msg_index % len(messages)]
+        self._auto_msg_index = (self._auto_msg_index + 1) % len(messages)
+        self._last_auto_msg_monotonic = now
+        try:
+            if cfg["kind"] == "yell":
+                self._rcon.execute("admin.yell", msg, str(cfg["yell_duration"]), "all")
+            else:
+                self._rcon.execute("admin.say", msg, "all")
+            self._last_auto_msg_iso = datetime.now(timezone.utc).isoformat()
+            logger.info("Sent scheduled %s message: %s", cfg["kind"], msg)
+        except RconError as exc:
+            logger.warning("Failed to send scheduled auto-message: %s", exc)
+
+    def get_auto_message_runtime(self) -> dict[str, Any]:
+        return {
+            "last_sent_at": self._last_auto_msg_iso,
+            "next_index": self._auto_msg_index,
+        }
 
     def get_snapshot(self) -> dict[str, Any]:
         with self._lock:
