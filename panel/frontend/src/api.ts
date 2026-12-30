@@ -2,6 +2,7 @@ import type {
   ActivitySummaryResponse,
   AdminSettingsResponse,
   AdminUserEntry,
+  ArsenalResponse,
   AuditEntry,
   AuthState,
   AutoMessagesResponse,
@@ -55,6 +56,8 @@ export const api = {
     request<{ entries: BattleReportSummary[] }>(`/api/reports?limit=${limit}`),
   getReportDetail: (reportId: number) =>
     request<BattleReportDetail>(`/api/reports/${reportId}`),
+  getArsenal: (mode: 'all' | 'pvp' = 'all') =>
+    request<ArsenalResponse>(`/api/arsenal?mode=${mode}`),
   getLiveFeed: (killLimit = 25, chatLimit = 30) =>
     request<LiveFeedResponse>(`/api/live-feed?kill_limit=${killLimit}&chat_limit=${chatLimit}`),
   getMapsCatalog: () => request<MapsCatalogResponse>('/api/maps/catalog'),

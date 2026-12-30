@@ -149,6 +149,7 @@ export type ActiveTab =
   | 'scoreboard'
   | 'maps'
   | 'ranking'
+  | 'arsenal'
   | 'reports'
   | 'rules'
   | 'guide'
@@ -286,6 +287,35 @@ export interface BattleReportWeapon {
   category: string
   kills: number
   headshots: number
+}
+
+export interface ArsenalSpecialist {
+  name: string
+  kills: number
+  pvp_kills: number
+  bot_kills: number
+  headshots: number
+  headshot_pct: number
+}
+
+export interface ArsenalWeaponEntry {
+  weapon_id: string
+  weapon_name: string
+  category: string
+  kills: number
+  pvp_kills: number
+  bot_kills: number
+  headshots: number
+  headshot_pct: number
+  players_count: number
+  top_players: ArsenalSpecialist[]
+}
+
+export interface ArsenalResponse {
+  mode: 'all' | 'pvp'
+  total_weapons: number
+  total_kills: number
+  weapons: ArsenalWeaponEntry[]
 }
 
 export interface BattleReportSummary {

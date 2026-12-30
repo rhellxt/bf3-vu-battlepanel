@@ -831,6 +831,99 @@ class RankingStore:
             "nemesis": dict(nemesis) if nemesis else None,
         }
 
+    def get_arsenal_leaderboard(
+        self,
+        mode: str = "all",
+        top_players_per_weapon: int = 10,
+    ) -> dict[str, Any]:
+        """Aggregate global weapon & vehicle kills across all human players with top specialists."""
+        resolved_mode = "pvp" if str(mode).strip().lower() == "pvp" else "all"
+        ignored_ids = {"Death", "Suicide", "DamageArea", "Environment", "Unknown", "RoadKill"}
+
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT player_key, player_name, weapon_id, kills, headshots, bot_kills
+                FROM player_weapon_stats
+                """
+            ).fetchall()
+
+        weapons_map: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            wid, wname, wcat = normalize_weapon(str(row["weapon_id"]))
+            if wid in ignored_ids or wcat == "Environment":
+                continue
+
+            pvp_k = max(0, int(row["kills"]))
+            hs = max(0, int(row["headshots"]))
+            bot_k = max(0, int(row["bot_kills"]))
+            effective_k = pvp_k if resolved_mode == "pvp" else (pvp_k + bot_k)
+            if effective_k <= 0:
+                continue
+
+            bucket = weapons_map.setdefault(
+                wid,
+                {
+                    "weapon_id": wid,
+                    "weapon_name": wname,
+                    "category": wcat,
+                    "kills": 0,
+                    "pvp_kills": 0,
+                    "bot_kills": 0,
+                    "headshots": 0,
+                    "players": {},
+                },
+            )
+            bucket["kills"] += effective_k
+            bucket["pvp_kills"] += pvp_k
+            bucket["bot_kills"] += bot_k
+            bucket["headshots"] += hs
+
+            pkey = str(row["player_key"])
+            p_entry = bucket["players"].setdefault(
+                pkey,
+                {
+                    "name": str(row["player_name"]),
+                    "kills": 0,
+                    "pvp_kills": 0,
+                    "bot_kills": 0,
+                    "headshots": 0,
+                },
+            )
+            p_entry["name"] = str(row["player_name"])
+            p_entry["kills"] += effective_k
+            p_entry["pvp_kills"] += pvp_k
+            p_entry["bot_kills"] += bot_k
+            p_entry["headshots"] += hs
+
+        entries: list[dict[str, Any]] = []
+        for bucket in weapons_map.values():
+            raw_players = list(bucket.pop("players").values())
+            for p in raw_players:
+                p["headshot_pct"] = (
+                    round((p["headshots"] / p["pvp_kills"]) * 100.0, 1)
+                    if p["pvp_kills"] > 0
+                    else 0.0
+                )
+            raw_players.sort(
+                key=lambda x: (-x["kills"], -x["pvp_kills"], -x["headshots"], x["name"].lower())
+            )
+            pvp_total = bucket["pvp_kills"]
+            bucket["headshot_pct"] = (
+                round((bucket["headshots"] / pvp_total) * 100.0, 1) if pvp_total > 0 else 0.0
+            )
+            bucket["players_count"] = len(raw_players)
+            bucket["top_players"] = raw_players[: max(1, min(top_players_per_weapon, 25))]
+            entries.append(bucket)
+
+        entries.sort(key=lambda x: (-x["kills"], -x["pvp_kills"], x["weapon_name"].lower()))
+        return {
+            "mode": resolved_mode,
+            "total_weapons": len(entries),
+            "total_kills": sum(int(e["kills"]) for e in entries),
+            "weapons": entries,
+        }
+
     def save_battle_report(
         self,
         *,

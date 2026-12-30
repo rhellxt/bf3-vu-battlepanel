@@ -3,6 +3,7 @@ import { api } from './api'
 import { ActivityChartCard } from './components/ActivityChartCard'
 import { AdminBar } from './components/AdminBar'
 import { AdminSettingsPanel } from './components/AdminSettingsPanel'
+import { ArsenalView } from './components/ArsenalView'
 import { BattleReportsView } from './components/BattleReportsView'
 import { GuideView } from './components/GuideView'
 import { HallOfFameCard } from './components/HallOfFameCard'
@@ -95,6 +96,7 @@ export default function App() {
             scoreboard: 'Placar ao Vivo',
             maps: 'Rotação de Mapas',
             ranking: 'Ranking Mensal',
+            arsenal: 'Arsenal',
             reports: 'Battle Reports',
             rules: 'Regras & Info',
             guide: 'Guia: Como Jogar',
@@ -104,6 +106,7 @@ export default function App() {
             scoreboard: 'Live Scoreboard',
             maps: 'Map Rotation',
             ranking: 'Monthly Ranking',
+            arsenal: 'Arsenal',
             reports: 'Battle Reports',
             rules: 'Rules & Info',
             guide: 'How to Play',
@@ -483,6 +486,10 @@ export default function App() {
               onSelectPlayer={handleOpenPlayer}
             />
           </div>
+        )}
+
+        {activeTab === 'arsenal' && (
+          <ArsenalView locale={locale} onSelectPlayer={handleOpenPlayer} />
         )}
 
         {activeTab === 'reports' && (

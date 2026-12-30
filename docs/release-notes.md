@@ -4,6 +4,11 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Server Arsenal Leaderboard Tab (`/arsenal`):** Added a global weapon & vehicle leaderboard
+  (`GET /api/arsenal?mode=all|pvp`, `ArsenalView.tsx`) featuring category filters, search,
+  Overall/PvP toggle, Battlelog weapon/vehicle renders, Top 3 clickable specialists per card,
+  hover technical datasheets (`weaponSpecs.ts`, bilingual PT-BR/EN with caliber, fire rate,
+  velocity, origin, and historical summary), and a click-to-open Top 10 specialists modal.
 - **Battlelog Weapon & Vehicle Renders (Local Assets):** Bundled 127 transparent BF3 Battlelog
   PNG renders (`panel/frontend/public/weapons/`, ~323 KB total) covering all primary/secondary
   weapons, gadgets, explosives, melee, stationary weapons, and vehicles, with a canonical ID/alias

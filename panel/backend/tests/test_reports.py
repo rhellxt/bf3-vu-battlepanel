@@ -520,6 +520,52 @@ def test_reports_api_endpoints(tmp_path: Path, monkeypatch: Any) -> None:
     assert res_missing.status_code == 404
 
 
+def test_arsenal_leaderboard_endpoint_and_modes(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_arsenal.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "arsenal.db")
+    app = create_app(settings=cfg, start_collector=False)
+    store = RankingStore(cfg.db_path)
+
+    # Seed PvP and bot kills across players and weapons
+    store.record_kill_event("rhellxt", "Uisque", "Weapons/AEK971/AEK971", True, False, False, 1)
+    store.record_kill_event("rhellxt", "Uisque", "Weapons/AEK971/AEK971", False, False, False, 2)
+    store.record_kill_event("rhellxt", "BOT_1", "Weapons/AEK971/AEK971", False, False, True, 0)
+    store.record_kill_event("Uisque", "BOT_1", "Weapons/M98B/M98B", True, False, True, 0)
+    store.record_kill_event("Uisque", "BOT_2", "Weapons/M98B/M98B", False, False, True, 0)
+    store.record_kill_event("Uisque", "BOT_3", "Weapons/M98B/M98B", False, False, True, 0)
+    store.record_kill_event("Uisque", "BOT_4", "Weapons/M98B/M98B", False, False, True, 0)
+    store.record_kill_event("Uisque", "rhellxt", "Weapons/AEK971/AEK971", False, False, False, 1)
+
+    client = TestClient(app)
+
+    # Overall mode: M98B (4 bot kills) vs AEK-971 (3 + 1 = 4 kills, higher pvp_kills wins tie)
+    res_all = client.get("/api/arsenal?mode=all")
+    assert res_all.status_code == 200
+    body_all = res_all.json()
+    assert body_all["mode"] == "all"
+    assert body_all["total_weapons"] == 2
+    assert body_all["total_kills"] == 8
+    aek = body_all["weapons"][0]
+    assert aek["weapon_id"] == "AEK971"
+    assert aek["kills"] == 4
+    assert aek["pvp_kills"] == 3
+    assert aek["bot_kills"] == 1
+    assert aek["players_count"] == 2
+    assert aek["top_players"][0]["name"] == "rhellxt"
+    assert aek["top_players"][0]["kills"] == 3
+
+    # PvP-only mode: only AEK-971 appears (M98B only had bot kills)
+    res_pvp = client.get("/api/arsenal?mode=pvp")
+    assert res_pvp.status_code == 200
+    body_pvp = res_pvp.json()
+    assert body_pvp["mode"] == "pvp"
+    assert body_pvp["total_weapons"] == 1
+    assert body_pvp["weapons"][0]["weapon_id"] == "AEK971"
+    assert body_pvp["weapons"][0]["kills"] == 3
+
+
 def test_monthly_ranking_history_and_champions(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setenv("DB_PATH", str(tmp_path / "default_hist.db"))
     from app.main import create_app

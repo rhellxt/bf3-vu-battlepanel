@@ -65,6 +65,7 @@ export function Header({
     { id: 'scoreboard', label: t.navScoreboard },
     { id: 'maps', label: t.navMaps },
     { id: 'ranking', label: t.navRanking },
+    { id: 'arsenal', label: t.navArsenal },
     { id: 'reports', label: t.navReports },
     { id: 'rules', label: t.navRules },
     { id: 'guide', label: t.navGuide },

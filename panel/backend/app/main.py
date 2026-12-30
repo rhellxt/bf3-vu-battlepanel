@@ -549,6 +549,10 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Battle report not found")
         return report
 
+    @app.get("/api/arsenal")
+    def get_arsenal(mode: str = "all") -> dict[str, Any]:
+        return store.get_arsenal_leaderboard(mode=mode, top_players_per_weapon=10)
+
     # --- Auth endpoints ---
 
     @app.get("/api/auth/me")
