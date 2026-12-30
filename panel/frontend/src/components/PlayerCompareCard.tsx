@@ -3,6 +3,7 @@ import { ArrowLeftRight, Crosshair, Swords } from 'lucide-react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
 import type { PlayerCompareResponse, PlayerProfileResponse } from '../types'
+import { getWeaponImageUrl } from '../weaponImages'
 
 interface PlayerCompareCardProps {
   locale: Locale
@@ -215,30 +216,75 @@ export function PlayerCompareCard({
           </div>
 
           {/* Top Weapons */}
-          <div className="grid grid-cols-2 gap-3 border-t border-slate-800 pt-3 text-xs">
-            <div className="flex items-center gap-2 rounded border border-slate-800 bg-slate-900/50 px-3 py-2">
-              <Crosshair className="h-3.5 w-3.5 text-cyan-400" />
-              <div className="min-w-0">
-                <div className="font-mono text-[10px] text-slate-500">
-                  {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
+          {(() => {
+            const topA = a.weapons[0]
+            const topB = b.weapons[0]
+            const imgA = getWeaponImageUrl(topA?.weapon_id, topA?.weapon_name)
+            const imgB = getWeaponImageUrl(topB?.weapon_id, topB?.weapon_name)
+            return (
+              <div className="grid gap-3 border-t border-slate-800 pt-3 text-xs sm:grid-cols-2">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-cyan-500/20 bg-gradient-to-r from-cyan-500/10 to-slate-900/60 px-3.5 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Crosshair className="h-4 w-4 shrink-0 text-cyan-400" />
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10px] tracking-wider text-cyan-300/80 uppercase">
+                        {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
+                      </div>
+                      <div className="truncate font-display text-sm font-bold text-white">
+                        {topA?.weapon_name ?? '—'}
+                      </div>
+                      {topA && (
+                        <div className="font-mono text-[10px] text-slate-400">
+                          {(topA.kills + topA.bot_kills).toLocaleString(locale)} kills
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {imgA && (
+                    <img
+                      src={imgA}
+                      alt={topA?.weapon_name ?? ''}
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                      className="h-11 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] sm:h-12"
+                    />
+                  )}
                 </div>
-                <div className="truncate font-semibold text-white">
-                  {a.weapons[0]?.weapon_name ?? '—'}
+
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-[#f26b1d]/20 bg-gradient-to-l from-[#f26b1d]/10 to-slate-900/60 px-3.5 py-2.5">
+                  {imgB && (
+                    <img
+                      src={imgB}
+                      alt={topB?.weapon_name ?? ''}
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                      className="h-11 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] sm:h-12"
+                    />
+                  )}
+                  <div className="ml-auto flex min-w-0 items-center justify-end gap-2 text-right">
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10px] tracking-wider text-orange-300/80 uppercase">
+                        {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
+                      </div>
+                      <div className="truncate font-display text-sm font-bold text-white">
+                        {topB?.weapon_name ?? '—'}
+                      </div>
+                      {topB && (
+                        <div className="font-mono text-[10px] text-slate-400">
+                          {(topB.kills + topB.bot_kills).toLocaleString(locale)} kills
+                        </div>
+                      )}
+                    </div>
+                    <Crosshair className="h-4 w-4 shrink-0 text-[#f26b1d]" />
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center justify-end gap-2 rounded border border-slate-800 bg-slate-900/50 px-3 py-2 text-right">
-              <div className="min-w-0">
-                <div className="font-mono text-[10px] text-slate-500">
-                  {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
-                </div>
-                <div className="truncate font-semibold text-white">
-                  {b.weapons[0]?.weapon_name ?? '—'}
-                </div>
-              </div>
-              <Crosshair className="h-3.5 w-3.5 text-[#f26b1d]" />
-            </div>
-          </div>
+            )
+          })()}
         </div>
       )}
     </section>
