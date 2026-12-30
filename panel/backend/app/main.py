@@ -57,12 +57,22 @@ ALLOWED_SERVER_VARS: set[str] = {
     "vars.autoBalance",
     "vars.killCam",
     "vars.miniMap",
+    "vars.miniMapSpotting",
     "vars.3dSpotting",
+    "vars.3pCam",
+    "vars.nameTag",
+    "vars.onlySquadLeaderSpawn",
     "vars.hud",
     "vars.regenerateHealth",
     "vars.vehicleSpawnAllowed",
     "vars.soldierHealth",
+    "vars.bulletDamage",
     "vars.gameModeCounter",
+    "vars.vehicleSpawnDelay",
+    "vars.playerRespawnTime",
+    "vars.playerManDownTime",
+    "vars.idleTimeout",
+    "vars.teamKillCountForKick",
     "vars.maxPlayers",
     "vars.serverMessage",
     "vars.gamePassword",
@@ -70,6 +80,10 @@ ALLOWED_SERVER_VARS: set[str] = {
     "vu.SunFlareEnabled",
     "vu.DestructionEnabled",
     "vu.DesertingAllowed",
+    "vu.VehicleDisablingEnabled",
+    "vu.SuppressionMultiplier",
+    "vu.SquadSize",
+    "vu.TimeScale",
 }
 
 GAMEPLAY_PRESETS: dict[str, dict[str, str]] = {
@@ -224,6 +238,12 @@ class PlayerActionRequest(BaseModel):
 
 class RawRconRequest(BaseModel):
     command: str = Field(min_length=1, max_length=256)
+
+
+class ResetStatsRequest(BaseModel):
+    scope: Literal["current_month", "all"] = "all"
+    confirm: bool = False
+    confirm_phrase: str = Field(default="", max_length=32)
 
 
 class PanelSettingsRequest(BaseModel):
@@ -1226,6 +1246,23 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
 
         store.log_admin_action(admin, "server.restart", f"triggered via {method}")
         return {"ok": True, "method": method}
+
+    @app.post("/api/admin/stats/reset")
+    def admin_reset_stats(
+        body: ResetStatsRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if not body.confirm or body.confirm_phrase.strip().upper() != "RESET":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Double confirmation required (confirm=true and confirm_phrase='RESET')",
+            )
+        deleted = store.reset_stats(scope=body.scope)
+        if body.scope == "all":
+            event_listener.reset_runtime_tracking()
+        summary = ", ".join(f"{k}={v}" for k, v in deleted.items())
+        store.log_admin_action(admin, "stats.reset", f"scope={body.scope} ({summary})")
+        return {"ok": True, "scope": body.scope, "deleted": deleted}
 
     @app.get("/api/admin/users")
     def admin_list_users(admin: str = Depends(require_superadmin)) -> dict[str, Any]:

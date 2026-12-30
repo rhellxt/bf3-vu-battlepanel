@@ -1,11 +1,12 @@
 -- BattlePanelTelemetry: lightweight server-side VU telemetry bridge for BF3 VU BattlePanel.
 -- Exposes `bp.roundStats [last|current]` over Frostbite RCON with zero HTTP/client overhead.
 
-local MOD_VERSION = "1.0.0"
+local MOD_VERSION = "1.1.0"
 
 local currentRound = {}
 local lastRound = nil
 local roundOverCaptured = false
+local vehicleNameCache = {}
 
 local function getOrCreatePlayer(tbl, name)
 	if name == nil or name == "" then
@@ -21,6 +22,7 @@ local function getOrCreatePlayer(tbl, name)
 			longest_kill_victim = "",
 			vehicle_victim_kills = 0,
 			kit = "",
+			vehicles = {},
 		}
 		tbl[name] = entry
 	end
@@ -48,6 +50,103 @@ local function parseKitName(customization)
 		return "Recon"
 	end
 	return ""
+end
+
+local function getVehicleNameOfEntity(entity)
+	if entity == nil then
+		return ""
+	end
+	local ok, result = pcall(function()
+		if entity:Is("ServerSoldierEntity") then
+			return ""
+		end
+		local data = entity.data
+		if data == nil then
+			return ""
+		end
+		local guid = data.instanceGuid
+		local key = guid and guid:ToString("D")
+		if key ~= nil and vehicleNameCache[key] ~= nil then
+			return vehicleNameCache[key]
+		end
+		local vData = VehicleEntityData(data)
+		local cType = vData and vData.controllableType or ""
+		local name = ""
+		if cType ~= "" then
+			name = cType:gsub(".+/.+/", "")
+		end
+		if key ~= nil then
+			vehicleNameCache[key] = name
+		end
+		return name
+	end)
+	if ok and type(result) == "string" then
+		return result
+	end
+	return ""
+end
+
+local function getPlayerVehicleName(player)
+	if player == nil then
+		return ""
+	end
+	local ok, name = pcall(function()
+		local controllable = player.controlledControllable
+		if controllable ~= nil then
+			local vName = getVehicleNameOfEntity(controllable)
+			if vName ~= "" then
+				return vName
+			end
+		end
+		local attached = player.attachedControllable
+		if attached ~= nil then
+			local vName = getVehicleNameOfEntity(attached)
+			if vName ~= "" then
+				return vName
+			end
+		end
+		return ""
+	end)
+	if ok and type(name) == "string" then
+		return name
+	end
+	return ""
+end
+
+local function isGenericVehicleWeapon(weapon)
+	if weapon == nil then
+		return true
+	end
+	local lower = string.lower(tostring(weapon))
+	return lower == ""
+		or lower == "death"
+		or lower == "roadkill"
+		or lower == "soldiercollision"
+		or lower == "damagearea"
+		or lower == "vehicle"
+end
+
+local function getEntityPosition(player)
+	if player == nil then
+		return nil
+	end
+	local ok, pos = pcall(function()
+		if player.soldier ~= nil and player.soldier.worldTransform ~= nil then
+			return player.soldier.worldTransform.trans
+		end
+		local controllable = player.controlledControllable or player.attachedControllable
+		if controllable ~= nil then
+			local spatial = SpatialEntity(controllable)
+			if spatial ~= nil and spatial.transform ~= nil then
+				return spatial.transform.trans
+			end
+		end
+		return nil
+	end)
+	if ok then
+		return pos
+	end
+	return nil
 end
 
 local function resetForNewRound()
@@ -99,7 +198,7 @@ Events:Subscribe("Player:ReviveAccepted", function(player, reviver)
 	end)
 end)
 
-Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, isRoadKill, isRemoteKill, victimInVehicle)
+Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, isRoadKill, isHeadShot, wasVictimInReviveState, info)
 	pcall(function()
 		if inflictor == nil or inflictor.name == nil or inflictor.name == "" then
 			return
@@ -118,25 +217,45 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 			entry.roadkills = entry.roadkills + 1
 		end
 
-		if victimInVehicle == true then
+		local victimVehicle = getPlayerVehicleName(player)
+		if victimVehicle ~= "" then
 			entry.vehicle_victim_kills = entry.vehicle_victim_kills + 1
 		end
 
+		-- Individualize vehicle kills (Frostbite RCON player.onKill reports "Death"/"RoadKill" for vehicles)
+		local killerVehicle = getPlayerVehicleName(inflictor)
+		local attributedWeapon = tostring(weapon or "")
+		if killerVehicle ~= "" and (isRoadKill == true or isGenericVehicleWeapon(weapon)) then
+			local victimIsBot = (player ~= nil and player.onlineId == 0)
+			local vStat = entry.vehicles[killerVehicle]
+			if vStat == nil then
+				vStat = { kills = 0, pvp_kills = 0, bot_kills = 0, headshots = 0, pvp_headshots = 0 }
+				entry.vehicles[killerVehicle] = vStat
+			end
+			vStat.kills = vStat.kills + 1
+			if isHeadShot == true then
+				vStat.headshots = vStat.headshots + 1
+			end
+			if victimIsBot then
+				vStat.bot_kills = vStat.bot_kills + 1
+			else
+				vStat.pvp_kills = vStat.pvp_kills + 1
+				if isHeadShot == true then
+					vStat.pvp_headshots = vStat.pvp_headshots + 1
+				end
+			end
+			attributedWeapon = killerVehicle
+		end
+
 		-- Compute kill distance in meters when killer and victim positions are available
-		local killerPos = nil
-		if inflictor.soldier ~= nil and inflictor.soldier.worldTransform ~= nil then
-			killerPos = inflictor.soldier.worldTransform.trans
-		end
-		local victimPos = position
-		if victimPos == nil and player ~= nil and player.soldier ~= nil and player.soldier.worldTransform ~= nil then
-			victimPos = player.soldier.worldTransform.trans
-		end
+		local killerPos = getEntityPosition(inflictor)
+		local victimPos = position or getEntityPosition(player)
 
 		if killerPos ~= nil and victimPos ~= nil then
 			local dist = math.floor(killerPos:Distance(victimPos) + 0.5)
 			if dist > entry.longest_kill_m and dist < 5000 then
 				entry.longest_kill_m = dist
-				entry.longest_kill_weapon = tostring(weapon or "")
+				entry.longest_kill_weapon = attributedWeapon
 				entry.longest_kill_victim = tostring(victimName)
 			end
 		end

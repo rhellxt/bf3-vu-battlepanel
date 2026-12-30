@@ -47,7 +47,28 @@ def test_weapon_normalization() -> None:
     assert normalize_weapon("Weapons/M16A4/M16A4") == ("M16A4", "M16A3 / M16A4", "Assault Rifle")
     assert normalize_weapon("AEK-971") == ("AEK971", "AEK-971", "Assault Rifle")
     assert normalize_weapon("Weapons/Knife/Knife") == ("Knife", "Combat Knife", "Melee")
-    assert normalize_weapon("Gameplay/Vehicles/M1Abrams/M1Abrams") == ("M1Abrams", "M1Abrams", "Vehicle")
+    assert normalize_weapon("Gameplay/Vehicles/M1Abrams/M1Abrams") == ("M1Abrams", "M1 Abrams", "Vehicle")
+    # Previously unclassified Frostbite / Procon / VU variants
+    assert normalize_weapon("Model98B") == ("M98B", "M98B", "Sniper Rifle")
+    assert normalize_weapon("Weapons/Model98B/U_M98B") == ("M98B", "M98B", "Sniper Rifle")
+    assert normalize_weapon("Taurus .44") == ("Taurus44", ".44 Magnum", "Sidearm")
+    assert normalize_weapon("870MCS") == ("870", "870MCS", "Shotgun")
+    assert normalize_weapon("M15 AT Mine") == ("M15", "M15 AT Mine", "Explosive")
+    assert normalize_weapon("SoldierCollision") == ("RoadKill", "Roadkill", "Vehicle")
+    assert normalize_weapon("Weapons/MagpulPDR/U_MagpulPDR") == ("PDW-R", "PDW-R", "PDW")
+    assert normalize_weapon("Weapons/XP2_HK417/U_HK417") == ("M417", "M417", "Sniper Rifle")
+    assert normalize_weapon("Weapons/XP1_QBZ-95B/U_QBZ-95B") == ("QA95", "QBZ-95B", "Carbine")
+    assert normalize_weapon("Weapons/XP2_MTAR/U_MTAR") == ("MTAR21", "MTAR-21", "Carbine")
+    assert normalize_weapon("Weapons/SAIGA20K/U_Saiga_20k_Slug") == ("Saiga20K", "SAIGA 12K", "Shotgun")
+    assert normalize_weapon("Weapons/Pecheneg/U_Peceheneg_Camo_ATACS") == ("Pecheneg", "PKP Pecheneg", "LMG")
+    # Individualized BF3 vehicles & stationary weapons
+    assert normalize_weapon("M1Abrams") == ("M1Abrams", "M1 Abrams", "Vehicle")
+    assert normalize_weapon("T90") == ("T90", "T-90A", "Vehicle")
+    assert normalize_weapon("AH1Z") == ("AH1Z", "AH-1Z Viper", "Vehicle")
+    assert normalize_weapon("LAV25") == ("LAV25", "LAV-25", "Vehicle")
+    assert normalize_weapon("F16") == ("F16", "F/A-18E Super Hornet", "Vehicle")
+    assert normalize_weapon("9K22_Tunguska_M") == ("9K22_Tunguska_M", "9K22 Tunguska-M", "Vehicle")
+    assert normalize_weapon("TOW2") == ("TOW2", "M220 TOW", "Stationary")
 
 
 def test_kill_events_populate_profile_weapons_streaks_and_rivalries(tmp_path: Path) -> None:

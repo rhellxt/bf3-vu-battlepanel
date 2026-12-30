@@ -4,6 +4,29 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Expanded Live Gameplay & VU Controls:** Added 5 live ON/OFF toggles (`vars.miniMapSpotting`,
+  `vars.3pCam`, `vars.nameTag`, `vars.onlySquadLeaderSpawn`, `vu.VehicleDisablingEnabled`) and 9
+  live match parameters (`vars.bulletDamage`, `vu.SuppressionMultiplier`, `vars.vehicleSpawnDelay`,
+  `vars.playerRespawnTime`, `vars.playerManDownTime`, `vu.SquadSize`, `vars.idleTimeout`,
+  `vars.teamKillCountForKick`, `vu.TimeScale`) to the Superadmin Gameplay tab, synced over RCON and
+  `Startup.txt`.
+- **Superadmin Stats & Ranking Reset (Double Confirmation):** Added `POST /api/admin/stats/reset`
+  (superadmin-only, enforced with `confirm=true` + `"RESET"` phrase) and a Danger Zone UI card in
+  **Admin → Actions & Console** allowing superadmins to reset either the current month's ranking or
+  all statistics/rankings/Battle Reports via a double-confirmation modal (type `RESET` + checkbox)
+  while preserving admin users, settings, MapList presets, and audit logs.
+- **Smart Admin Messaging Selectors:** Replaced the raw `1 or 2` team text input and manual player
+  name input in `AdminBar` with a 1-click team dropdown (`US Marines` / `Russian Forces (RU)`) and
+  a live online-player dropdown (`[US]` / `[RU]` tagged) synced with the active server roster.
+- **Individualized Vehicle Telemetry & Complete BF3 Weapon Normalization:** Upgraded
+  `BattlePanelTelemetry` (`v1.1.0`) to resolve the killer's exact vehicle (`VehicleEntityData`
+  `controllableType`, e.g., `M1 Abrams`, `T-90A`, `AH-1Z Viper`, `LAV-25`, `F/A-18E Super Hornet`)
+  with per-vehicle kills, PvP/bot splits, and headshots on `Player:Killed` (fixing Frostbite 2
+  RCON's generic `"Death"` grouping). Expanded `weapons_catalog.py` with all BF3 + DLC Frostbite
+  weapon/gadget/vehicle/stationary aliases (`Model98B`, `Taurus .44`, `870MCS`, `M15 AT Mine`,
+  `SoldierCollision`, `MagpulPDR`, `HK417`, `QBZ-95B`, `MTAR`, etc.), added idempotent SQLite
+  weapon-ID consolidation and per-player vehicle reconciliation, and re-normalized legacy Battle
+  Reports on read.
 - **Live VU Server Build in Header:** Exposed the live Frostbite/VU server build number from the
   RCON `version` response (`meta.server_build`, e.g. `VU #21102`) in the header status bar with
   fallback to `SERVER_VU_VERSION` when offline.

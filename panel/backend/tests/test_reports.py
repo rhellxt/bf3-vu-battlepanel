@@ -207,6 +207,130 @@ def test_battle_report_enriched_with_vu_telemetry_mod(tmp_path: Path) -> None:
     }
 
 
+def test_vu_telemetry_individualizes_vehicles_and_reconciles_death_bucket(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports_vehicles.db")
+    store = RankingStore(cfg.db_path)
+    vu_payload = {
+        "version": "1.1.0",
+        "round_state": "last",
+        "players": {
+            "rhellxt": {
+                "revives": 0,
+                "roadkills": 1,
+                "longest_kill_m": 310,
+                "longest_kill_weapon": "M1Abrams",
+                "longest_kill_victim": "AmigoRU",
+                "vehicle_victim_kills": 2,
+                "kit": "Engineer",
+                "vehicles": {
+                    "M1Abrams": {"kills": 3, "pvp_kills": 2, "bot_kills": 1, "headshots": 1, "pvp_headshots": 1},
+                    "AH1Z": {"kills": 2, "pvp_kills": 1, "bot_kills": 1, "headshots": 0, "pvp_headshots": 0},
+                },
+            }
+        },
+    }
+    rcon = _StubRcon(["OK", json.dumps(vu_payload)])
+    listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,  # type: ignore[arg-type]
+        snapshot_provider=_sample_snapshot,
+    )
+
+    # Frostbite RCON sends "Death" for vehicle kills and "Model98B" / "Taurus .44" for weapons
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Death", "true"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Death", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Death", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_Soldier", "Death", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_Soldier", "Death", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Model98B", "true"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Taurus .44", "false"])
+
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "210", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    reports = store.list_battle_reports(limit=10)
+    assert len(reports) == 1
+    detail = store.get_battle_report(reports[0]["id"])
+    assert detail is not None
+
+    by_id = {w["weapon_id"]: w for w in detail["top_weapons"]}
+    # Generic "Death" bucket completely replaced by individualized vehicles
+    assert "Death" not in by_id
+    assert by_id["M1Abrams"] == {
+        "weapon_id": "M1Abrams",
+        "weapon_name": "M1 Abrams",
+        "category": "Vehicle",
+        "kills": 3,
+        "headshots": 1,
+    }
+    assert by_id["AH1Z"] == {
+        "weapon_id": "AH1Z",
+        "weapon_name": "AH-1Z Viper",
+        "category": "Vehicle",
+        "kills": 2,
+        "headshots": 0,
+    }
+    assert by_id["M98B"]["category"] == "Sniper Rifle"
+    assert by_id["Taurus44"]["weapon_name"] == ".44 Magnum"
+    assert by_id["Taurus44"]["category"] == "Sidearm"
+    assert detail["highlights"]["longest_kill"]["weapon_name"] == "M1 Abrams"
+
+    # Persistent Player Dossier must also reflect individualized vehicles and zero "Death"
+    profile = store.get_player_profile("rhellxt")
+    prof_weapons = {w["weapon_id"]: w for w in profile["weapons"]}
+    assert "Death" not in prof_weapons
+    assert prof_weapons["M1Abrams"]["kills"] == 2
+    assert prof_weapons["M1Abrams"]["bot_kills"] == 1
+    assert prof_weapons["M1Abrams"]["headshots"] == 1
+    assert prof_weapons["AH1Z"]["kills"] == 1
+    assert prof_weapons["AH1Z"]["bot_kills"] == 1
+    assert prof_weapons["M98B"]["category"] == "Sniper Rifle"
+    assert prof_weapons["Taurus44"]["category"] == "Sidearm"
+
+
+def test_legacy_battle_report_weapons_are_renormalized_on_read(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "legacy_reports.db")
+    store = RankingStore(cfg.db_path)
+    report_id = store.save_battle_report(
+        map_id="MP_013",
+        map_name="Damavand Peak",
+        gamemode="RushLarge0",
+        gamemode_label="Rush",
+        duration_seconds=864,
+        winning_team=2,
+        us_tickets=4,
+        ru_tickets=891,
+        human_count=2,
+        bot_count=28,
+        mvp_name="Uisque",
+        mvp_score=4170,
+        telemetry_source="rcon+vu_mod",
+        report_payload={
+            "players": {"us": [], "ru": [], "unassigned": []},
+            "highlights": {
+                "longest_kill": {"name": "Uisque", "distance_m": 173, "weapon_name": "Model98B", "victim": "BOT_1"}
+            },
+            "top_weapons": [
+                {"weapon_id": "Model98B", "weapon_name": "Model98B", "category": "Other", "kills": 30, "headshots": 0},
+                {"weapon_id": "Taurus .44", "weapon_name": "Taurus .44", "category": "Other", "kills": 1, "headshots": 0},
+                {"weapon_id": "870MCS", "weapon_name": "870MCS", "category": "Other", "kills": 5, "headshots": 1},
+                {"weapon_id": "M15 AT Mine", "weapon_name": "M15 AT Mine", "category": "Other", "kills": 4, "headshots": 0},
+            ],
+        },
+    )
+
+    detail = store.get_battle_report(report_id)
+    assert detail is not None
+    assert detail["highlights"]["longest_kill"]["weapon_name"] == "M98B"
+    by_id = {w["weapon_id"]: w for w in detail["top_weapons"]}
+    assert by_id["M98B"] == {"weapon_id": "M98B", "weapon_name": "M98B", "category": "Sniper Rifle", "kills": 30, "headshots": 0}
+    assert by_id["Taurus44"] == {"weapon_id": "Taurus44", "weapon_name": ".44 Magnum", "category": "Sidearm", "kills": 1, "headshots": 0}
+    assert by_id["870"] == {"weapon_id": "870", "weapon_name": "870MCS", "category": "Shotgun", "kills": 5, "headshots": 1}
+    assert by_id["M15"] == {"weapon_id": "M15", "weapon_name": "M15 AT Mine", "category": "Explosive", "kills": 4, "headshots": 0}
+
+
 def test_bot_only_round_is_not_saved(tmp_path: Path) -> None:
     cfg = _make_settings(tmp_path / "reports_bots.db")
     store = RankingStore(cfg.db_path)
@@ -508,3 +632,76 @@ def test_dynamic_spa_meta_and_open_graph_tags(tmp_path: Path, monkeypatch: Any) 
     assert res_rank.status_code == 200
     assert "Ranking Mensal — BF3 SOROCABA GAMERS" in res_rank.text
     assert "/og-icon.png" in res_rank.text
+
+
+def test_superadmin_stats_reset_rbac_and_scopes(tmp_path: Path, monkeypatch: Any) -> None:
+    from app.auth import SESSION_COOKIE_NAME, create_session_token
+    from app.db import current_month_key
+
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_reset.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "reset_stats.db")
+    app = create_app(settings=cfg, start_collector=False)
+    store = RankingStore(cfg.db_path)
+
+    cur_month = current_month_key()
+    store.add_player_delta("2025-10", "p1", "Alpha", 10, 2, 2000, 600, wins_delta=1)
+    store.add_player_delta(cur_month, "p1", "Alpha", 25, 5, 5000, 1200, wins_delta=2)
+    store.record_kill_event("Alpha", "Bravo", "Weapons/M16A4/M16A4", True, False, False, 1)
+    store.save_battle_report(
+        map_id="MP_007",
+        map_name="Caspian Border",
+        gamemode="ConquestLarge0",
+        gamemode_label="Conquest Large",
+        duration_seconds=600,
+        winning_team=1,
+        us_tickets=100,
+        ru_tickets=0,
+        human_count=2,
+        bot_count=0,
+        mvp_name="Alpha",
+        mvp_score=5000,
+        telemetry_source="rcon",
+        report_payload={"players": {"us": [], "ru": [], "unassigned": []}, "highlights": {}, "top_weapons": []},
+    )
+    store.set_panel_settings({"title": "PRESERVED TITLE"})
+
+    client = TestClient(app)
+
+    # Unauthenticated -> 401
+    assert client.post("/api/admin/stats/reset", json={"scope": "all", "confirm": True, "confirm_phrase": "RESET"}).status_code == 401
+
+    # Normal admin -> 403
+    admin_token = create_session_token("mod1", cfg.session_secret, 3600, role="admin")
+    client.cookies.set(SESSION_COOKIE_NAME, admin_token)
+    assert client.post("/api/admin/stats/reset", json={"scope": "all", "confirm": True, "confirm_phrase": "RESET"}).status_code == 403
+
+    # Superadmin without valid double confirmation -> 400
+    super_token = create_session_token("admin", cfg.session_secret, 3600, role="superadmin")
+    client.cookies.set(SESSION_COOKIE_NAME, super_token)
+    assert client.post("/api/admin/stats/reset", json={"scope": "all", "confirm": False, "confirm_phrase": "RESET"}).status_code == 400
+    assert client.post("/api/admin/stats/reset", json={"scope": "all", "confirm": True, "confirm_phrase": "WRONG"}).status_code == 400
+
+    # Scope: current_month -> clears only current month, keeps past month & battle reports
+    res_month = client.post(
+        "/api/admin/stats/reset",
+        json={"scope": "current_month", "confirm": True, "confirm_phrase": "RESET"},
+    )
+    assert res_month.status_code == 200
+    assert store.get_monthly_rankings(month=cur_month) == []
+    assert len(store.get_monthly_rankings(month="2025-10")) == 1
+    assert len(store.list_battle_reports()) == 1
+
+    # Scope: all -> clears everything stats-related while preserving panel_settings & audit log
+    res_all = client.post(
+        "/api/admin/stats/reset",
+        json={"scope": "all", "confirm": True, "confirm_phrase": "reset"},
+    )
+    assert res_all.status_code == 200
+    assert store.get_monthly_rankings(month="2025-10") == []
+    assert store.list_battle_reports() == []
+    assert store.get_player_profile("Alpha")["has_combat_data"] is False
+    assert store.get_panel_settings()["title"] == "PRESERVED TITLE"
+    audit = store.get_recent_audit(limit=5)
+    assert any(a["action"] == "stats.reset" for a in audit)

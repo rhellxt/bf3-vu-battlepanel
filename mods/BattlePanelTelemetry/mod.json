@@ -1,9 +1,9 @@
 {
   "Name": "BattlePanelTelemetry",
   "Authors": ["BF3 VU BattlePanel"],
-  "Description": "Lightweight server-side telemetry bridge exposing round revives, longest kill distance, roadkills, anti-vehicle kills, and player kits over Frostbite RCON (bp.roundStats).",
+  "Description": "Lightweight server-side telemetry bridge exposing round revives, longest kill distance, individualized vehicle kills, roadkills, anti-vehicle kills, and player kits over Frostbite RCON (bp.roundStats).",
   "URL": "https://github.com/rhellxt/bf3-vu-battlepanel",
-  "Version": "1.0.0",
+  "Version": "1.1.0",
   "HasWebUI": false,
   "HasVeniceEXT": true
 }

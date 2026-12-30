@@ -87,6 +87,8 @@ def build_and_save_battle_report(
 
     enriched: list[dict[str, Any]] = []
     longest_kill_best: dict[str, Any] | None = None
+    round_vehicle_totals: dict[str, dict[str, Any]] = {}
+    per_player_vehicles: list[tuple[str, dict[str, dict[str, int]]]] = []
 
     for p in human_players:
         name = str(p.get("name") or "").strip()
@@ -95,6 +97,55 @@ def build_and_save_battle_report(
         key = name.lower()
         ks = kill_stats.get(key) or {}
         vt = vu_map.get(key) or {}
+
+        raw_vehicles = vt.get("vehicles")
+        if isinstance(raw_vehicles, dict) and raw_vehicles:
+            player_v_map: dict[str, dict[str, int]] = {}
+            for raw_v_code, raw_v_stat in raw_vehicles.items():
+                if not isinstance(raw_v_code, str) or not raw_v_code.strip():
+                    continue
+                if isinstance(raw_v_stat, dict):
+                    vk = max(0, int(raw_v_stat.get("kills", 0) or 0))
+                    vhs = max(0, int(raw_v_stat.get("headshots", 0) or 0))
+                    vpvp = max(0, int(raw_v_stat.get("pvp_kills", 0) or 0))
+                    vpvp_hs = max(0, int(raw_v_stat.get("pvp_headshots", 0) or 0))
+                    vbot = max(0, int(raw_v_stat.get("bot_kills", 0) or 0))
+                elif isinstance(raw_v_stat, (int, float)):
+                    vk = max(0, int(raw_v_stat))
+                    vhs = 0
+                    vpvp = 0
+                    vpvp_hs = 0
+                    vbot = vk
+                else:
+                    continue
+                if vk <= 0:
+                    continue
+                vid, vname, vcat = normalize_weapon(raw_v_code)
+                if vcat == "Other":
+                    vcat = "Vehicle"
+                bucket = round_vehicle_totals.setdefault(
+                    vid,
+                    {
+                        "weapon_id": vid,
+                        "weapon_name": vname,
+                        "category": vcat,
+                        "kills": 0,
+                        "headshots": 0,
+                    },
+                )
+                bucket["kills"] += vk
+                bucket["headshots"] += vhs
+
+                p_bucket = player_v_map.setdefault(
+                    vid,
+                    {"kills": 0, "pvp_kills": 0, "pvp_headshots": 0, "bot_kills": 0},
+                )
+                p_bucket["kills"] += vk
+                p_bucket["pvp_kills"] += vpvp
+                p_bucket["pvp_headshots"] += vpvp_hs
+                p_bucket["bot_kills"] += vbot
+            if player_v_map:
+                per_player_vehicles.append((name, player_v_map))
 
         team_id = int(p.get("team_id", 0))
         squad_id = int(p.get("squad_id", 0))
@@ -234,8 +285,77 @@ def build_and_save_battle_report(
         "longest_kill": longest_kill_best,
     }
 
+    # Merge RCON round weapons with individualized VU vehicle telemetry
+    merged_weapons: dict[str, dict[str, Any]] = {}
+    for raw_w in weapons_map.values():
+        wid, wname, wcat = normalize_weapon(str(raw_w.get("weapon_id") or raw_w.get("weapon_name") or ""))
+        bucket = merged_weapons.setdefault(
+            wid,
+            {
+                "weapon_id": wid,
+                "weapon_name": wname,
+                "category": wcat,
+                "kills": 0,
+                "headshots": 0,
+            },
+        )
+        bucket["kills"] += max(0, int(raw_w.get("kills", 0) or 0))
+        bucket["headshots"] += max(0, int(raw_w.get("headshots", 0) or 0))
+
+    if round_vehicle_totals:
+        total_vehicle_kills = sum(int(v["kills"]) for v in round_vehicle_totals.values())
+        total_vehicle_hs = sum(int(v["headshots"]) for v in round_vehicle_totals.values())
+
+        for vid, vstat in round_vehicle_totals.items():
+            bucket = merged_weapons.setdefault(
+                vid,
+                {
+                    "weapon_id": vid,
+                    "weapon_name": vstat["weapon_name"],
+                    "category": vstat["category"],
+                    "kills": 0,
+                    "headshots": 0,
+                },
+            )
+            bucket["kills"] += int(vstat["kills"])
+            bucket["headshots"] += int(vstat["headshots"])
+
+        # Deduct individualized vehicle kills from generic RCON "Death" / "RoadKill" buckets
+        rem_kills = total_vehicle_kills
+        rem_hs = total_vehicle_hs
+        for generic_key in ("Death", "RoadKill"):
+            if rem_kills <= 0:
+                break
+            g_bucket = merged_weapons.get(generic_key)
+            if not g_bucket:
+                continue
+            deduct_k = min(int(g_bucket["kills"]), rem_kills)
+            deduct_hs = min(int(g_bucket["headshots"]), rem_hs)
+            g_bucket["kills"] -= deduct_k
+            g_bucket["headshots"] = min(g_bucket["kills"], max(0, g_bucket["headshots"] - deduct_hs))
+            rem_kills -= deduct_k
+            rem_hs -= deduct_hs
+            if g_bucket["kills"] <= 0:
+                merged_weapons.pop(generic_key, None)
+
+        # If any generic "Death" kills remain after subtracting all vehicle kills, label as Environment
+        if "Death" in merged_weapons:
+            leftover = merged_weapons.pop("Death")
+            env_bucket = merged_weapons.setdefault(
+                "Environment",
+                {
+                    "weapon_id": "Environment",
+                    "weapon_name": "Environment",
+                    "category": "Environment",
+                    "kills": 0,
+                    "headshots": 0,
+                },
+            )
+            env_bucket["kills"] += int(leftover["kills"])
+            env_bucket["headshots"] += int(leftover["headshots"])
+
     top_weapons = sorted(
-        weapons_map.values(),
+        merged_weapons.values(),
         key=lambda w: (-int(w.get("kills", 0)), -int(w.get("headshots", 0)), str(w.get("weapon_name", ""))),
     )[:8]
 
@@ -248,6 +368,10 @@ def build_and_save_battle_report(
         "highlights": highlights,
         "top_weapons": top_weapons,
     }
+
+    # Also reconcile per-player vehicle kills in persistent player_weapon_stats (Player Dossier)
+    for player_name, v_map in per_player_vehicles:
+        store.reconcile_player_vehicle_kills(player_name, v_map)
 
     telemetry_source = "rcon+vu_mod" if has_vu_mod else "rcon"
     return store.save_battle_report(

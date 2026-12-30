@@ -228,6 +228,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ confirm: true }),
     }),
+  resetStats: (scope: 'current_month' | 'all', confirm_phrase: string) =>
+    request<{ ok: boolean; scope: string; deleted: Record<string, number> }>(
+      '/api/admin/stats/reset',
+      {
+        method: 'POST',
+        body: JSON.stringify({ scope, confirm: true, confirm_phrase }),
+      },
+    ),
   listUsers: () => request<{ users: AdminUserEntry[] }>('/api/admin/users'),
   upsertUser: (username: string, password: string, role: UserRole) =>
     request<{ ok: boolean; username: string; role: UserRole }>('/api/admin/users', {

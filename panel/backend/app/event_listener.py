@@ -96,6 +96,14 @@ class RconEventListener:
         with self._lock:
             return self._pending_round_over is not None
 
+    def reset_runtime_tracking(self) -> None:
+        """Clear in-memory streaks, active round weapons, and killfeed after a stats reset."""
+        with self._lock:
+            self._streaks.clear()
+            self._round_player_stats.clear()
+            self._round_weapons.clear()
+            self._killfeed.clear()
+
     def flush_pending_round_over(self, force: bool = False) -> int | None:
         """Finalize any pending round-over battle report if players arrived or timeout elapsed."""
         with self._lock:

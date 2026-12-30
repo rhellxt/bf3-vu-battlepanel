@@ -21,7 +21,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from '../api'
 import type { Locale, Messages } from '../i18n'
-import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, UserRole } from '../types'
+import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, PlayerInfo, UserRole } from '../types'
 import { AdminBanManager, AdminMapListManager } from './AdminBanMapManager'
 import { AdminBar } from './AdminBar'
 import { AdminFunBotsManager } from './AdminFunBotsManager'
@@ -42,6 +42,7 @@ interface AdminSettingsPanelProps {
   isSuperadmin: boolean
   currentUsername: string
   humanPlayersOnline: number
+  onlinePlayers: PlayerInfo[]
   mapList: MapEntry[]
   currentMapIndex: number
   nextMapIndex: number
@@ -73,7 +74,11 @@ const BOOL_VARS: {
   { key: 'vars.autoBalance', en: 'Auto Balance', pt: 'Auto-Balanceamento', group: 'frostbite' },
   { key: 'vars.killCam', en: 'Kill Cam', pt: 'Killcam', group: 'frostbite' },
   { key: 'vars.miniMap', en: 'Minimap', pt: 'Minimapa', group: 'frostbite' },
+  { key: 'vars.miniMapSpotting', en: 'Minimap Spotting (2D)', pt: 'Spot no Minimapa (2D)', group: 'frostbite' },
   { key: 'vars.3dSpotting', en: '3D Spotting', pt: 'Spot 3D', group: 'frostbite' },
+  { key: 'vars.3pCam', en: '3rd Person Vehicle Cam', pt: 'Câmera 3ª Pessoa (Veículos)', group: 'frostbite' },
+  { key: 'vars.nameTag', en: 'Player Name Tags', pt: 'Nametags (Nomes)', group: 'frostbite' },
+  { key: 'vars.onlySquadLeaderSpawn', en: 'Squad Leader Spawn Only', pt: 'Spawn Só no Líder de Squad', group: 'frostbite' },
   { key: 'vars.hud', en: 'HUD Enabled', pt: 'HUD Ativado', group: 'frostbite' },
   { key: 'vars.regenerateHealth', en: 'Health Regen', pt: 'Regeneração de Vida', group: 'frostbite' },
   { key: 'vars.vehicleSpawnAllowed', en: 'Vehicles Allowed', pt: 'Veículos Ativados', group: 'frostbite' },
@@ -81,6 +86,7 @@ const BOOL_VARS: {
   { key: 'vu.SunFlareEnabled', en: 'Sun Flare', pt: 'Brilho do Sol (Sun Flare)', group: 'vu' },
   { key: 'vu.DestructionEnabled', en: 'Map Destruction', pt: 'Destruição de Mapa', group: 'vu' },
   { key: 'vu.DesertingAllowed', en: 'Out-of-Bounds Allowed', pt: 'Permitir Fora de Área', group: 'vu' },
+  { key: 'vu.VehicleDisablingEnabled', en: 'Vehicle Disabling (VU)', pt: 'Desativação de Veículos (VU)', group: 'vu' },
 ]
 
 const GAMEPLAY_PRESET_CARDS = [
@@ -127,6 +133,7 @@ export function AdminSettingsPanel({
   isSuperadmin,
   currentUsername,
   humanPlayersOnline,
+  onlinePlayers,
   mapList,
   currentMapIndex,
   nextMapIndex,
@@ -154,6 +161,10 @@ export function AdminSettingsPanel({
   const [nextPassword, setNextPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false)
+  const [resetScope, setResetScope] = useState<'all' | 'current_month'>('all')
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
+  const [resetConfirmPhrase, setResetConfirmPhrase] = useState('')
+  const [resetConfirmChecked, setResetConfirmChecked] = useState(false)
 
   // Branding form state
   const [title, setTitle] = useState('')
@@ -166,7 +177,16 @@ export function AdminSettingsPanel({
 
   // Live vars editable fields
   const [soldierHealth, setSoldierHealth] = useState('100')
+  const [bulletDamage, setBulletDamage] = useState('100')
   const [ticketPct, setTicketPct] = useState('100')
+  const [suppressionPct, setSuppressionPct] = useState('100')
+  const [vehicleSpawnDelay, setVehicleSpawnDelay] = useState('100')
+  const [playerRespawnTime, setPlayerRespawnTime] = useState('100')
+  const [playerManDownTime, setPlayerManDownTime] = useState('100')
+  const [squadSize, setSquadSize] = useState('4')
+  const [idleTimeout, setIdleTimeout] = useState('300')
+  const [teamKillKick, setTeamKillKick] = useState('5')
+  const [timeScale, setTimeScale] = useState('1.0')
   const [serverMessage, setServerMessage] = useState('')
   const [gamePassword, setGamePassword] = useState('')
 
@@ -182,7 +202,16 @@ export function AdminSettingsPanel({
       setRulesText(data.panel.rules.join('\n'))
       setRankingNote(data.panel.ranking_note)
       setSoldierHealth(data.vars['vars.soldierHealth'] ?? '100')
+      setBulletDamage(data.vars['vars.bulletDamage'] ?? '100')
       setTicketPct(data.vars['vars.gameModeCounter'] ?? '100')
+      setSuppressionPct(data.vars['vu.SuppressionMultiplier'] ?? '100')
+      setVehicleSpawnDelay(data.vars['vars.vehicleSpawnDelay'] ?? '100')
+      setPlayerRespawnTime(data.vars['vars.playerRespawnTime'] ?? '100')
+      setPlayerManDownTime(data.vars['vars.playerManDownTime'] ?? '100')
+      setSquadSize(data.vars['vu.SquadSize'] ?? '4')
+      setIdleTimeout(data.vars['vars.idleTimeout'] ?? '300')
+      setTeamKillKick(data.vars['vars.teamKillCountForKick'] ?? '5')
+      setTimeScale(data.vars['vu.TimeScale'] ?? '1.0')
       setServerMessage(data.vars['vars.serverMessage'] ?? '')
     } catch (err) {
       onNotify('err', err instanceof Error ? err.message : t.errCommand)
@@ -275,7 +304,16 @@ export function AdminSettingsPanel({
     try {
       const payload: Record<string, string> = {
         'vars.soldierHealth': soldierHealth,
+        'vars.bulletDamage': bulletDamage,
         'vars.gameModeCounter': ticketPct,
+        'vu.SuppressionMultiplier': suppressionPct,
+        'vars.vehicleSpawnDelay': vehicleSpawnDelay,
+        'vars.playerRespawnTime': playerRespawnTime,
+        'vars.playerManDownTime': playerManDownTime,
+        'vu.SquadSize': squadSize,
+        'vars.idleTimeout': idleTimeout,
+        'vars.teamKillCountForKick': teamKillKick,
+        'vu.TimeScale': timeScale,
         'vars.serverMessage': serverMessage,
       }
       if (gamePassword !== '') {
@@ -340,6 +378,39 @@ export function AdminSettingsPanel({
         isPt
           ? `Reinício do servidor BF3 disparado via ${res.method.toUpperCase()}!`
           : `BF3 server restart triggered via ${res.method.toUpperCase()}!`,
+      )
+      await Promise.all([onRefreshStatus(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const openResetStatsModal = () => {
+    setResetConfirmPhrase('')
+    setResetConfirmChecked(false)
+    setResetConfirmOpen(true)
+  }
+
+  const handleResetStats = async () => {
+    if (!resetConfirmChecked || resetConfirmPhrase.trim().toUpperCase() !== 'RESET') return
+    setSaving(true)
+    try {
+      const res = await api.resetStats(resetScope, resetConfirmPhrase.trim())
+      setResetConfirmOpen(false)
+      setResetConfirmPhrase('')
+      setResetConfirmChecked(false)
+      const totalDeleted = Object.values(res.deleted).reduce((acc, n) => acc + n, 0)
+      onNotify(
+        'ok',
+        isPt
+          ? resetScope === 'current_month'
+            ? `Ranking do mês atual resetado (${totalDeleted} registros removidos).`
+            : `Estatísticas, ranking e Battle Reports resetados (${totalDeleted} registros removidos).`
+          : resetScope === 'current_month'
+            ? `Current month ranking reset (${totalDeleted} records removed).`
+            : `All statistics, rankings, and Battle Reports reset (${totalDeleted} records removed).`,
       )
       await Promise.all([onRefreshStatus(), onRefreshAudit()])
     } catch (err) {
@@ -570,18 +641,71 @@ export function AdminSettingsPanel({
 
       {/* SECTION 1: Actions & Console */}
       {section === 'actions' && (
-        <AdminBar
-          busy={busy}
-          locale={locale}
-          t={t}
-          fullMode
-          isSuperadmin={isSuperadmin}
-          auditEntries={auditEntries}
-          onSendMessage={onSendMessage}
-          onRestartRound={onRestartRound}
-          onNextRound={onNextRound}
-          onRawRcon={onRawRcon}
-        />
+        <div className="space-y-4">
+          <AdminBar
+            busy={busy}
+            locale={locale}
+            t={t}
+            onlinePlayers={onlinePlayers}
+            fullMode
+            isSuperadmin={isSuperadmin}
+            auditEntries={auditEntries}
+            onSendMessage={onSendMessage}
+            onRestartRound={onRestartRound}
+            onNextRound={onNextRound}
+            onRawRcon={onRawRcon}
+          />
+
+          {isSuperadmin && (
+            <section className="hud-card rounded-lg border-red-500/35 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-red-400">
+                    <AlertTriangle className="h-4 w-4" />
+                    <h3 className="hud-title text-sm font-bold text-red-200">
+                      {isPt
+                        ? 'ZONA DE PERIGO · RESET DE ESTATÍSTICAS & RANKING'
+                        : 'DANGER ZONE · RESET STATISTICS & RANKING'}
+                    </h3>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {isPt
+                      ? 'Zera o ranking mensal e/ou todo o histórico de combate (Dossiês, armas/veículos, rivalidades e Battle Reports). Usuários admin, configurações e presets do MapList são preservados.'
+                      : 'Clears the monthly ranking and/or full combat history (Dossiers, weapons/vehicles, rivalries, and Battle Reports). Admin users, panel settings, and MapList presets are preserved.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={resetScope}
+                    onChange={(e) => setResetScope(e.target.value as 'all' | 'current_month')}
+                    aria-label={isPt ? 'Escopo do reset' : 'Reset scope'}
+                    className="rounded border border-[#2a3f54] bg-[#0a131c] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-red-400"
+                  >
+                    <option value="all">
+                      {isPt
+                        ? 'Tudo (Ranking + Dossiês + Battle Reports)'
+                        : 'Everything (Ranking + Dossiers + Battle Reports)'}
+                    </option>
+                    <option value="current_month">
+                      {isPt ? 'Apenas Ranking do Mês Atual' : 'Current Month Ranking Only'}
+                    </option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={saving || busy}
+                    onClick={openResetStatsModal}
+                    className="hud-title inline-flex items-center gap-1.5 rounded border border-red-500/50 bg-red-600/20 px-3.5 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-600/35 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {isPt ? 'RESETAR ESTATÍSTICAS' : 'RESET STATISTICS'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
       )}
 
       {/* SECTION 2: Branding & Text */}
@@ -848,6 +972,19 @@ export function AdminSettingsPanel({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Dano de Bala (%)' : 'Bullet Damage (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={bulletDamage}
+                  onChange={(e) => setBulletDamage(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
                   {isPt ? 'Tickets (%)' : 'Ticket Scale (%)'}
                 </label>
                 <input
@@ -856,6 +993,111 @@ export function AdminSettingsPanel({
                   max={1000}
                   value={ticketPct}
                   onChange={(e) => setTicketPct(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Supressão VU (%)' : 'VU Suppression (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={suppressionPct}
+                  onChange={(e) => setSuppressionPct(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Respawn de Veículos (%)' : 'Vehicle Respawn (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={vehicleSpawnDelay}
+                  onChange={(e) => setVehicleSpawnDelay(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Tempo de Respawn (%)' : 'Player Respawn (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={playerRespawnTime}
+                  onChange={(e) => setPlayerRespawnTime(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Tempo no Chão / Revive (%)' : 'Man-Down / Revive (%)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={playerManDownTime}
+                  onChange={(e) => setPlayerManDownTime(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Tamanho do Squad (VU)' : 'Squad Size (VU)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={squadSize}
+                  onChange={(e) => setSquadSize(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Kick por AFK (s, 0=OFF)' : 'AFK Kick (s, 0=OFF)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={86400}
+                  value={idleTimeout}
+                  onChange={(e) => setIdleTimeout(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Limite Team Kills p/ Kick' : 'Team Kill Kick Limit'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={teamKillKick}
+                  onChange={(e) => setTeamKillKick(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-300 uppercase">
+                  {isPt ? 'Velocidade / TimeScale (VU)' : 'Game Speed / TimeScale (VU)'}
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0.1}
+                  max={2.0}
+                  value={timeScale}
+                  onChange={(e) => setTimeScale(e.target.value)}
                   className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
                 />
               </div>
@@ -1285,6 +1527,104 @@ export function AdminSettingsPanel({
                   : isPt
                     ? 'Sim, Reiniciar Agora'
                     : 'Yes, Restart Now'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Double-Confirmation Reset Statistics / Ranking Modal (Superadmin Only) */}
+      {resetConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => !saving && setResetConfirmOpen(false)}
+        >
+          <div
+            className="hud-card w-full max-w-md rounded-lg border-red-500/60 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-red-400">
+              <AlertTriangle className="h-5 w-5" />
+              <h3 className="hud-title text-sm font-bold text-white">
+                {isPt
+                  ? 'DUPLA CONFIRMAÇÃO · RESET DE ESTATÍSTICAS'
+                  : 'DOUBLE CONFIRMATION · RESET STATISTICS'}
+              </h3>
+            </div>
+
+            <div className="mt-3 rounded border border-red-500/40 bg-red-950/35 p-3 text-xs leading-relaxed text-red-100">
+              {resetScope === 'current_month'
+                ? isPt
+                  ? 'Escopo selecionado: APENAS RANKING DO MÊS ATUAL. Todos os pontos, abates, mortes, vitórias e tempo de jogo do mês vigente serão apagados permanentemente.'
+                  : 'Selected scope: CURRENT MONTH RANKING ONLY. All score, kills, deaths, wins, and playtime for the active month will be permanently erased.'
+                : isPt
+                  ? 'Escopo selecionado: TODO O HISTÓRICO. Ranking mensal (todos os meses), Hall da Fama, Dossiês de Combate, estatísticas de armas/veículos, rivalidades e todos os Battle Reports serão apagados permanentemente.'
+                  : 'Selected scope: EVERYTHING. Monthly rankings (all months), Hall of Fame, Combat Dossiers, weapon/vehicle stats, rivalries, and all Battle Reports will be permanently erased.'}
+            </div>
+
+            <p className="mt-2 text-[11px] text-slate-400">
+              {isPt
+                ? 'Preservado: usuários admin, configurações do painel, presets do MapList e histórico de auditoria.'
+                : 'Preserved: admin users, panel settings, MapList presets, and admin audit log.'}
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                  {isPt ? '1. Digite RESET para confirmar:' : '1. Type RESET to confirm:'}
+                </label>
+                <input
+                  type="text"
+                  value={resetConfirmPhrase}
+                  onChange={(e) => setResetConfirmPhrase(e.target.value)}
+                  placeholder="RESET"
+                  autoComplete="off"
+                  className="mt-1 w-full rounded border border-red-500/40 bg-[#081018] px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-red-400"
+                />
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2 rounded border border-[#1d3247] bg-[#0a131c] p-2.5 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={resetConfirmChecked}
+                  onChange={(e) => setResetConfirmChecked(e.target.checked)}
+                  className="mt-0.5 accent-red-500"
+                />
+                <span>
+                  {isPt
+                    ? '2. Confirmo que entendo que esta ação é permanente e irreversível.'
+                    : '2. I confirm I understand this action is permanent and irreversible.'}
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setResetConfirmOpen(false)}
+                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+              >
+                {isPt ? 'Cancelar' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  saving ||
+                  !resetConfirmChecked ||
+                  resetConfirmPhrase.trim().toUpperCase() !== 'RESET'
+                }
+                onClick={() => void handleResetStats()}
+                className="hud-title inline-flex items-center gap-1.5 rounded bg-red-600 px-4 py-1.5 text-xs font-bold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {saving
+                  ? isPt
+                    ? 'Resetando...'
+                    : 'Resetting...'
+                  : isPt
+                    ? 'Confirmar Reset Definitivo'
+                    : 'Confirm Permanent Reset'}
               </button>
             </div>
           </div>

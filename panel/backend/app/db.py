@@ -152,6 +152,136 @@ class RankingStore:
                 conn.execute(
                     "ALTER TABLE monthly_stats ADD COLUMN pvp_deaths INTEGER NOT NULL DEFAULT 0"
                 )
+            self._migrate_weapon_ids(conn)
+
+    @staticmethod
+    def _migrate_weapon_ids(conn: sqlite3.Connection) -> None:
+        """Idempotently normalize legacy/alias weapon_id rows in player_weapon_stats."""
+        rows = conn.execute(
+            """
+            SELECT player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+            FROM player_weapon_stats
+            """
+        ).fetchall()
+        for row in rows:
+            raw_id = str(row["weapon_id"])
+            canonical_id, _, _ = normalize_weapon(raw_id)
+            if canonical_id == raw_id:
+                continue
+            conn.execute(
+                """
+                INSERT INTO player_weapon_stats (
+                    player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(player_key, weapon_id) DO UPDATE SET
+                    player_name = excluded.player_name,
+                    kills = kills + excluded.kills,
+                    headshots = headshots + excluded.headshots,
+                    bot_kills = bot_kills + excluded.bot_kills,
+                    last_used = CASE
+                        WHEN excluded.last_used > last_used THEN excluded.last_used
+                        ELSE last_used
+                    END
+                """,
+                (
+                    row["player_key"],
+                    row["player_name"],
+                    canonical_id,
+                    int(row["kills"]),
+                    int(row["headshots"]),
+                    int(row["bot_kills"]),
+                    row["last_used"],
+                ),
+            )
+            conn.execute(
+                "DELETE FROM player_weapon_stats WHERE player_key = ? AND weapon_id = ?",
+                (row["player_key"], raw_id),
+            )
+
+    def reconcile_player_vehicle_kills(
+        self,
+        player_name: str,
+        vehicle_kills: dict[str, dict[str, int]],
+    ) -> None:
+        """Replace generic RCON 'Death'/'RoadKill' rows with individualized VU vehicle kills."""
+        if not player_name or not vehicle_kills:
+            return
+        p_key = player_name.strip().lower()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        total_pvp = 0
+        total_pvp_hs = 0
+        total_bot = 0
+
+        with self._lock, self._connect() as conn:
+            for raw_vid, stat in vehicle_kills.items():
+                vid, _, _ = normalize_weapon(raw_vid)
+                pvp_k = max(0, int(stat.get("pvp_kills", 0) or 0))
+                pvp_hs = max(0, int(stat.get("pvp_headshots", 0) or 0))
+                bot_k = max(0, int(stat.get("bot_kills", 0) or 0))
+                if pvp_k == 0 and bot_k == 0:
+                    continue
+                total_pvp += pvp_k
+                total_pvp_hs += pvp_hs
+                total_bot += bot_k
+                conn.execute(
+                    """
+                    INSERT INTO player_weapon_stats (
+                        player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(player_key, weapon_id) DO UPDATE SET
+                        player_name = excluded.player_name,
+                        kills = kills + excluded.kills,
+                        headshots = headshots + excluded.headshots,
+                        bot_kills = bot_kills + excluded.bot_kills,
+                        last_used = excluded.last_used
+                    """,
+                    (p_key, player_name, vid, pvp_k, pvp_hs, bot_k, now_iso),
+                )
+
+            rem_pvp = total_pvp
+            rem_hs = total_pvp_hs
+            rem_bot = total_bot
+            for generic_id in ("Death", "RoadKill"):
+                if rem_pvp <= 0 and rem_bot <= 0:
+                    break
+                row = conn.execute(
+                    """
+                    SELECT kills, headshots, bot_kills
+                    FROM player_weapon_stats
+                    WHERE player_key = ? AND weapon_id = ?
+                    """,
+                    (p_key, generic_id),
+                ).fetchone()
+                if row is None:
+                    continue
+                cur_pvp = int(row["kills"])
+                cur_hs = int(row["headshots"])
+                cur_bot = int(row["bot_kills"])
+                dec_pvp = min(cur_pvp, rem_pvp)
+                dec_hs = min(cur_hs, rem_hs)
+                dec_bot = min(cur_bot, rem_bot)
+                new_pvp = cur_pvp - dec_pvp
+                new_hs = min(new_pvp, max(0, cur_hs - dec_hs))
+                new_bot = cur_bot - dec_bot
+                rem_pvp -= dec_pvp
+                rem_hs -= dec_hs
+                rem_bot -= dec_bot
+                if new_pvp <= 0 and new_bot <= 0:
+                    conn.execute(
+                        "DELETE FROM player_weapon_stats WHERE player_key = ? AND weapon_id = ?",
+                        (p_key, generic_id),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        UPDATE player_weapon_stats
+                        SET kills = ?, headshots = ?, bot_kills = ?
+                        WHERE player_key = ? AND weapon_id = ?
+                        """,
+                        (new_pvp, new_hs, new_bot, p_key, generic_id),
+                    )
 
     def add_player_delta(
         self,
@@ -617,23 +747,39 @@ class RankingStore:
         kd = round(kills / max(1, deaths), 2) if (kills or deaths) else 0.0
         hs_pct = round((headshots / kills) * 100.0, 1) if kills > 0 else 0.0
 
-        weapons: list[dict[str, Any]] = []
+        weapons_merged: dict[str, dict[str, Any]] = {}
         for w in weapon_rows:
             wid, wname, wcat = normalize_weapon(w["weapon_id"])
             wk = int(w["kills"])
             whs = int(w["headshots"])
-            weapons.append(
-                {
+            wbot = int(w["bot_kills"])
+            bucket = weapons_merged.get(wid)
+            if bucket is None:
+                weapons_merged[wid] = {
                     "weapon_id": wid,
                     "weapon_name": wname,
                     "category": wcat,
                     "kills": wk,
                     "headshots": whs,
-                    "headshot_pct": round((whs / wk) * 100.0, 1) if wk > 0 else 0.0,
-                    "bot_kills": int(w["bot_kills"]),
+                    "bot_kills": wbot,
                     "last_used": w["last_used"],
                 }
-            )
+            else:
+                bucket["kills"] += wk
+                bucket["headshots"] += whs
+                bucket["bot_kills"] += wbot
+                if str(w["last_used"]) > str(bucket["last_used"]):
+                    bucket["last_used"] = w["last_used"]
+
+        weapons: list[dict[str, Any]] = []
+        for bucket in sorted(
+            weapons_merged.values(),
+            key=lambda x: (-(x["kills"] + x["bot_kills"]), -x["kills"], x["weapon_name"]),
+        ):
+            wk = bucket["kills"]
+            whs = bucket["headshots"]
+            bucket["headshot_pct"] = round((whs / wk) * 100.0, 1) if wk > 0 else 0.0
+            weapons.append(bucket)
 
         monthly_data = None
         if monthly:
@@ -788,6 +934,13 @@ class RankingStore:
                 parsed = json.loads(row["report_json"])
                 if isinstance(parsed, dict) and isinstance(parsed.get("highlights"), dict):
                     highlights = parsed["highlights"]
+                    lk = highlights.get("longest_kill")
+                    if isinstance(lk, dict) and lk.get("weapon_name"):
+                        _, norm_lk_name, _ = normalize_weapon(str(lk["weapon_name"]))
+                        highlights = {
+                            **highlights,
+                            "longest_kill": {**lk, "weapon_name": norm_lk_name},
+                        }
             except json.JSONDecodeError:
                 highlights = {}
             results.append(
@@ -836,6 +989,43 @@ class RankingStore:
         except json.JSONDecodeError:
             payload = {}
 
+        highlights = payload.get("highlights", {})
+        if isinstance(highlights, dict):
+            lk = highlights.get("longest_kill")
+            if isinstance(lk, dict) and lk.get("weapon_name"):
+                _, norm_lk_name, _ = normalize_weapon(str(lk["weapon_name"]))
+                highlights = {
+                    **highlights,
+                    "longest_kill": {**lk, "weapon_name": norm_lk_name},
+                }
+
+        raw_top_weapons = payload.get("top_weapons", [])
+        merged_top: dict[str, dict[str, Any]] = {}
+        if isinstance(raw_top_weapons, list):
+            for w in raw_top_weapons:
+                if not isinstance(w, dict):
+                    continue
+                wid, wname, wcat = normalize_weapon(
+                    str(w.get("weapon_id") or w.get("weapon_name") or "")
+                )
+                bucket = merged_top.setdefault(
+                    wid,
+                    {
+                        "weapon_id": wid,
+                        "weapon_name": wname,
+                        "category": wcat,
+                        "kills": 0,
+                        "headshots": 0,
+                    },
+                )
+                bucket["kills"] += max(0, int(w.get("kills", 0) or 0))
+                bucket["headshots"] += max(0, int(w.get("headshots", 0) or 0))
+
+        top_weapons = sorted(
+            merged_top.values(),
+            key=lambda w: (-int(w["kills"]), -int(w["headshots"]), str(w["weapon_name"])),
+        )
+
         return {
             "id": int(row["id"]),
             "created_at": row["created_at"],
@@ -853,8 +1043,8 @@ class RankingStore:
             "mvp_score": int(row["mvp_score"]),
             "telemetry_source": row["telemetry_source"],
             "players": payload.get("players", {"us": [], "ru": [], "unassigned": []}),
-            "highlights": payload.get("highlights", {}),
-            "top_weapons": payload.get("top_weapons", []),
+            "highlights": highlights,
+            "top_weapons": top_weapons,
         }
 
     def list_maplist_presets(self) -> list[dict[str, Any]]:
@@ -961,3 +1151,26 @@ class RankingStore:
         with self._lock, self._connect() as conn:
             cur = conn.execute("DELETE FROM maplist_presets WHERE id = ?", (preset_id,))
             return cur.rowcount > 0
+
+    def reset_stats(self, scope: str = "all") -> dict[str, int]:
+        """Reset monthly rankings and/or full combat statistics & battle reports.
+
+        Preserves admin_users, panel_settings, maplist_presets, and admin_audit.
+        """
+        deleted: dict[str, int] = {}
+        with self._lock, self._connect() as conn:
+            if scope == "current_month":
+                month = current_month_key()
+                cur = conn.execute("DELETE FROM monthly_stats WHERE month = ?", (month,))
+                deleted["monthly_stats"] = max(0, int(cur.rowcount))
+            else:
+                for table in (
+                    "monthly_stats",
+                    "player_combat_profile",
+                    "player_weapon_stats",
+                    "player_rivalries",
+                    "battle_reports",
+                ):
+                    cur = conn.execute(f"DELETE FROM {table}")
+                    deleted[table] = max(0, int(cur.rowcount))
+        return deleted

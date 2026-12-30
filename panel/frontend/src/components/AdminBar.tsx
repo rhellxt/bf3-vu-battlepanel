@@ -1,12 +1,13 @@
 import { Megaphone, RotateCcw, Send, SkipForward, Terminal } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { Locale, Messages } from '../i18n'
-import type { AuditEntry } from '../types'
+import type { AuditEntry, PlayerInfo } from '../types'
 
 interface AdminBarProps {
   busy: boolean
   locale: Locale
   t: Messages
+  onlinePlayers?: PlayerInfo[]
   onSendMessage: (payload: {
     kind: 'say' | 'yell' | 'bigyell'
     message: string
@@ -26,6 +27,7 @@ export function AdminBar({
   busy,
   locale,
   t,
+  onlinePlayers = [],
   onSendMessage,
   onRestartRound,
   onNextRound,
@@ -36,21 +38,53 @@ export function AdminBar({
 }: AdminBarProps) {
   const [kind, setKind] = useState<'say' | 'yell' | 'bigyell'>('say')
   const [target, setTarget] = useState<'all' | 'team' | 'player'>('all')
-  const [targetValue, setTargetValue] = useState('')
+  const [targetTeam, setTargetTeam] = useState<'1' | '2'>('1')
+  const [targetPlayer, setTargetPlayer] = useState('')
   const [duration, setDuration] = useState(6)
   const [message, setMessage] = useState('')
 
   const [rawCmd, setRawCmd] = useState('')
   const [rawOutput, setRawOutput] = useState<string[]>([])
 
+  const pt = locale === 'pt-BR'
+  const sortedPlayers = [...onlinePlayers].sort((a, b) => {
+    if (a.team_id !== b.team_id) return a.team_id - b.team_id
+    return a.name.localeCompare(b.name)
+  })
+
+  // Keep selected player synced with live online roster
+  useEffect(() => {
+    if (target !== 'player') return
+    if (sortedPlayers.length === 0) {
+      if (targetPlayer !== '') setTargetPlayer('')
+      return
+    }
+    const stillOnline = sortedPlayers.some((p) => p.name === targetPlayer)
+    if (!stillOnline) {
+      setTargetPlayer(sortedPlayers[0].name)
+    }
+  }, [target, onlinePlayers])
+
+  const effectiveTargetValue =
+    kind === 'bigyell' || target === 'all'
+      ? undefined
+      : target === 'team'
+        ? targetTeam
+        : targetPlayer.trim()
+
+  const canSend =
+    !busy &&
+    message.trim().length > 0 &&
+    (kind === 'bigyell' || target !== 'player' || Boolean(targetPlayer.trim()))
+
   const handleSend = async (e: FormEvent) => {
     e.preventDefault()
-    if (!message.trim()) return
+    if (!canSend) return
     await onSendMessage({
       kind,
       message: message.trim(),
       target: kind === 'bigyell' ? 'all' : target,
-      target_value: kind === 'bigyell' || target === 'all' ? undefined : targetValue.trim(),
+      target_value: effectiveTargetValue,
       duration: kind === 'bigyell' ? Math.max(1, Math.min(30, duration || 6)) : 10,
     })
     setMessage('')
@@ -129,17 +163,41 @@ export function AdminBar({
                 <option value="player">{t.adminTargetPlayer}</option>
               </select>
 
-              {target !== 'all' && (
-                <input
-                  type="text"
-                  value={targetValue}
-                  onChange={(e) => setTargetValue(e.target.value)}
-                  placeholder={
-                    target === 'team' ? t.adminTargetTeamPlaceholder : t.adminTargetPlayerPlaceholder
-                  }
-                  required
-                  className="w-36 rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
-                />
+              {target === 'team' && (
+                <select
+                  value={targetTeam}
+                  onChange={(e) => setTargetTeam(e.target.value as '1' | '2')}
+                  aria-label={t.adminTargetTeam}
+                  className="rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs font-medium text-white outline-none focus:border-cyan-400"
+                >
+                  <option value="1">US Marines</option>
+                  <option value="2">{pt ? 'Forças Russas (RU)' : 'Russian Forces (RU)'}</option>
+                </select>
+              )}
+
+              {target === 'player' && (
+                <select
+                  value={targetPlayer}
+                  onChange={(e) => setTargetPlayer(e.target.value)}
+                  disabled={sortedPlayers.length === 0}
+                  aria-label={t.adminTargetPlayer}
+                  className="min-w-[165px] rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400 disabled:text-slate-500"
+                >
+                  {sortedPlayers.length === 0 ? (
+                    <option value="">
+                      {pt ? 'Nenhum jogador online' : 'No players online'}
+                    </option>
+                  ) : (
+                    sortedPlayers.map((p) => {
+                      const teamTag = p.team_id === 1 ? 'US' : p.team_id === 2 ? 'RU' : '--'
+                      return (
+                        <option key={p.name} value={p.name}>
+                          [{teamTag}] {p.name}
+                        </option>
+                      )
+                    })
+                  )}
+                </select>
               )}
             </>
           )}
@@ -155,7 +213,7 @@ export function AdminBar({
 
           <button
             type="submit"
-            disabled={busy}
+            disabled={!canSend}
             className="hud-title inline-flex items-center gap-1.5 rounded bg-[#f26b1d] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-orange-500 disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" />
@@ -218,7 +276,8 @@ export function AdminBar({
                     entry.action.startsWith('player.ban') ||
                     entry.action.startsWith('player.kick') ||
                     entry.action.startsWith('ban.') ||
-                    entry.action === 'server.restart'
+                    entry.action === 'server.restart' ||
+                    entry.action === 'stats.reset'
                       ? 'border-red-500/35 bg-red-500/10 text-red-300'
                       : entry.action.startsWith('map') || entry.action.startsWith('round')
                         ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'

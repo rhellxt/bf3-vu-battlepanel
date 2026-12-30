@@ -334,6 +334,11 @@ export default function App() {
             busy={busy}
             locale={locale}
             t={t}
+            onlinePlayers={[
+              ...(status?.players.us ?? []),
+              ...(status?.players.ru ?? []),
+              ...(status?.players.unassigned ?? []),
+            ]}
             onSendMessage={(payload) =>
               runAdmin(() => api.sendMessage(payload), t.toastMessageSent)
             }
@@ -486,6 +491,11 @@ export default function App() {
             isSuperadmin={auth.role === 'superadmin'}
             currentUsername={auth.username ?? ''}
             humanPlayersOnline={status?.players.total_humans ?? 0}
+            onlinePlayers={[
+              ...(status?.players.us ?? []),
+              ...(status?.players.ru ?? []),
+              ...(status?.players.unassigned ?? []),
+            ]}
             mapList={status?.map_list ?? []}
             currentMapIndex={status?.current_map_index ?? -1}
             nextMapIndex={status?.next_map_index ?? -1}
