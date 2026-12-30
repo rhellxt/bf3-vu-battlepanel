@@ -79,6 +79,10 @@ Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `C
    server-side-only Lua mod (`HasWebUI: false`) exposing `bp.roundStats [last|current]` over
    Frostbite RCON to enrich Battle Reports with revives, longest kill distance (m), roadkills,
    anti-vehicle kills, and player kits.
+5. **`VU-Loading`** *(V10, `kaloczikvn/VU-Loading`)* — 4K custom loading screen WebUI mod pulling
+   default per-map 4K artwork from jsDelivr CDN, enhanced with an optional RCON bridge
+   (`vuloading.getConfig` / `vuloading.setConfig`) for live management of `vars.serverDescription`,
+   loading rules, and custom per-map images directly from BattlePanel.
 
 ## Frostbite 2 RCON protocol overview
 
@@ -100,6 +104,9 @@ BF3 VU exposes the standard Frostbite 2 binary TCP protocol on port `47200/tcp`:
   - `bp.roundStats [last|current]` *(optional `BattlePanelTelemetry` VU mod)* — returns JSON round
     telemetry (revives, longest kill distance in meters, roadkills, anti-vehicle kills, and kits)
     to enrich saved Battle Reports with automatic fallback to pure RCON when not installed.
+  - `vuloading.getConfig` / `vuloading.setConfig <json>` *(optional `VU-Loading` RCON bridge)* —
+    reads and updates loading screen rules and per-map custom image URLs live without restarting
+    the BF3 server (also persisted to `Admin/Mods/VU-Loading/ext/Shared/config.lua`).
   - `admin.kickPlayer` / `admin.movePlayer` / `admin.killPlayer` / `banList.add` — player moderation.
 
 ### Optional `BetterIngameAdmin` Fullscreen Big Yell RCON Bridge

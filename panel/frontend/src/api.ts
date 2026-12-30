@@ -235,6 +235,57 @@ export const api = {
       '/api/admin/server-banner',
       { method: 'DELETE' },
     ),
+  getVuLoadingConfig: () =>
+    request<{
+      installed: boolean
+      running: boolean
+      configured: boolean
+      rcon_bridge: boolean
+      file_sync_enabled: boolean
+      server_description: string
+      rules: string[]
+      maps: Record<string, string[]>
+      panel_rules: string[]
+      cdn_base_url: string
+    }>('/api/admin/vu-loading'),
+  updateVuLoadingConfig: (payload: {
+    server_description?: string
+    rules: string[]
+    maps: Record<string, string[]>
+  }) =>
+    request<{
+      ok: boolean
+      rules: string[]
+      maps: Record<string, string[]>
+      synced_rcon: boolean
+      synced_file: boolean
+      synced_description: boolean
+      synced_startup: boolean
+      rcon_error: string | null
+    }>('/api/admin/vu-loading', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  uploadVuLoadingImage: (payload: {
+    map_id: string
+    image_base64: string
+    public_url_base?: string
+  }) =>
+    request<{
+      ok: boolean
+      map_id: string
+      filename: string
+      size_bytes: number
+      url: string
+    }>('/api/admin/vu-loading/upload-image', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteVuLoadingImage: (map_id: string, filename: string) =>
+    request<{ ok: boolean; removed: boolean }>(
+      `/api/admin/vu-loading/upload-image/${encodeURIComponent(map_id)}/${encodeURIComponent(filename)}`,
+      { method: 'DELETE' },
+    ),
   applyPreset: (presetId: string) =>
     request<{ ok: boolean; kind: string; preset: string; synced_startup?: boolean }>(
       `/api/admin/presets/${encodeURIComponent(presetId)}`,

@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **VU-Loading 4K Loading Screen Integration:** Installed `VU-Loading` (V10) with an optional live
+  RCON bridge (`vuloading.getConfig` / `vuloading.setConfig`), added backend `vu_loading.py`
+  (`ext/Shared/config.lua` parser/writer + `GET/PUT /api/admin/vu-loading` +
+  `POST/DELETE /api/admin/vu-loading/upload-image` + public `/loading-images/{map_id}/{filename}`),
+  and added a Superadmin **Admin → VU-LOADING** tab to manage `vars.serverDescription`, loading
+  rules (with 1-click import from panel rules), and per-map artwork (default 4K CDN preview, custom
+  image upload up to 5 MB, or external URLs) with live RCON apply and disk persistence.
 - **Fun-Bots "Very Easy" Hardcore-Friendly Preset:** Added a 1-click **Very Easy** difficulty preset
   (`BotAimError=18.0`, `ReactionTime=1.0s`, `BotMaxHealth=60.0`, `DamageFactor=0.5`, weak recoil
   control, no head-aim) and corresponding `Very Easy` tier detection in `derive_bot_difficulty_label`.

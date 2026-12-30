@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Map as MapIcon,
+  MonitorPlay,
   Package,
   Power,
   RefreshCw,
@@ -28,12 +29,14 @@ import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, Playe
 import { AdminBanManager, AdminMapListManager } from './AdminBanMapManager'
 import { AdminBar } from './AdminBar'
 import { AdminFunBotsManager } from './AdminFunBotsManager'
+import { AdminVuLoadingManager } from './AdminVuLoadingManager'
 
 type AdminSection =
   | 'actions'
   | 'bans'
   | 'maplist'
   | 'funbots'
+  | 'vuloading'
   | 'branding'
   | 'gameplay'
   | 'mods'
@@ -637,6 +640,7 @@ export function AdminSettingsPanel({
     ...(isSuperadmin
       ? [
           { id: 'funbots' as AdminSection, label: 'FUN-BOTS', icon: Bot },
+          { id: 'vuloading' as AdminSection, label: 'VU-LOADING', icon: MonitorPlay },
           { id: 'branding' as AdminSection, label: isPt ? 'BRANDING & TEXTOS' : 'BRANDING & TEXT', icon: Sliders },
           { id: 'gameplay' as AdminSection, label: isPt ? 'GAMEPLAY & PRESETS' : 'GAMEPLAY & PRESETS', icon: Gamepad2 },
           { id: 'mods' as AdminSection, label: isPt ? 'MODS & SPECS' : 'MODS & SPECS', icon: Package },
@@ -712,7 +716,8 @@ export function AdminSettingsPanel({
             section !== 'password' &&
             section !== 'bans' &&
             section !== 'maplist' &&
-            section !== 'funbots' && (
+            section !== 'funbots' &&
+            section !== 'vuloading' && (
             <button
               onClick={() => void (section === 'users' ? loadUsers() : loadSettings())}
               disabled={loading}
@@ -751,6 +756,17 @@ export function AdminSettingsPanel({
       {section === 'funbots' && isSuperadmin && (
         <AdminFunBotsManager
           locale={locale}
+          onNotify={onNotify}
+          onRefreshStatus={onRefreshStatus}
+          onRefreshAudit={onRefreshAudit}
+        />
+      )}
+
+      {/* SECTION: VU-Loading 4K Loading Screen Manager */}
+      {section === 'vuloading' && isSuperadmin && (
+        <AdminVuLoadingManager
+          locale={locale}
+          mapList={mapList}
           onNotify={onNotify}
           onRefreshStatus={onRefreshStatus}
           onRefreshAudit={onRefreshAudit}

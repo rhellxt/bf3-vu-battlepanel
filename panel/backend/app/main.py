@@ -9,6 +9,8 @@ import html
 import json
 import logging
 import os
+import re
+import secrets
 import shlex
 from typing import Any, Literal
 import urllib.error
@@ -49,6 +51,11 @@ from .rcon import (
     parse_map_list,
 )
 from .startup_sync import sync_startup_vars
+from .vu_loading import (
+    VU_LOADING_CDN_BASE,
+    read_vu_loading_config,
+    write_vu_loading_config,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("bf3panel.api")
@@ -77,6 +84,7 @@ ALLOWED_SERVER_VARS: set[str] = {
     "vars.teamKillCountForKick",
     "vars.maxPlayers",
     "vars.serverMessage",
+    "vars.serverDescription",
     "vars.gamePassword",
     "vu.ColorCorrectionEnabled",
     "vu.SunFlareEnabled",
@@ -370,10 +378,23 @@ class FunBotsActionRequest(BaseModel):
     team: Literal["Team1", "Team2"] = "Team1"
 
 
+class VuLoadingUpdateRequest(BaseModel):
+    server_description: str | None = Field(default=None, max_length=256)
+    rules: list[str] = Field(default_factory=list, max_length=50)
+    maps: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class VuLoadingImageUploadRequest(BaseModel):
+    map_id: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_]+$")
+    image_base64: str = Field(min_length=16, max_length=7_500_000)
+    public_url_base: str | None = Field(default=None, max_length=300)
+
+
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
     cfg = settings or load_settings()
     store = RankingStore(cfg.db_path)
     banner_file_path = os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)), "server-banner.jpg")
+    loading_images_dir = os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)), "loading-images")
     rcon = FrostbiteRconClient(
         host=cfg.rcon_host,
         port=cfg.rcon_port,
@@ -1169,6 +1190,240 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             media_type="image/jpeg",
             headers={"Cache-Control": "public, max-age=300"},
         )
+
+    @app.api_route("/loading-images/{map_id}/{filename}", methods=["GET", "HEAD"])
+    def get_loading_image(map_id: str, filename: str) -> Response:
+        if not re.fullmatch(r"[A-Za-z0-9_]{2,48}", map_id) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{3,80}\.(jpg|jpeg|png|webp)", filename, flags=re.IGNORECASE
+        ):
+            raise HTTPException(status_code=404, detail="Not found")
+        target = os.path.realpath(os.path.join(loading_images_dir, map_id, filename))
+        base_real = os.path.realpath(loading_images_dir)
+        if not target.startswith(base_real + os.sep) or not os.path.isfile(target):
+            raise HTTPException(status_code=404, detail="Loading image not found")
+        ext = os.path.splitext(filename)[1].lower()
+        media = "image/jpeg" if ext in {".jpg", ".jpeg"} else ("image/png" if ext == ".png" else "image/webp")
+        return FileResponse(target, media_type=media, headers={"Cache-Control": "public, max-age=600"})
+
+    @app.get("/api/admin/vu-loading")
+    def admin_get_vu_loading(_admin: str = Depends(require_superadmin)) -> dict[str, Any]:
+        snap = collector.get_snapshot()
+        running_mods = [str(m).lower() for m in (snap.get("meta", {}).get("mods") or [])]
+        running = "vu-loading" in running_mods
+
+        configured = False
+        available = False
+        server_description = ""
+        rcon_bridge = False
+        rcon_rules: list[str] | None = None
+        rcon_maps: dict[str, list[str]] | None = None
+
+        try:
+            res_list = rcon.execute("modList.List")
+            if res_list and res_list[0] == "OK":
+                configured = any(m.lower() == "vu-loading" for m in res_list[1:])
+        except RconError:
+            pass
+
+        try:
+            res_avail = rcon.execute("modList.ListAvailable")
+            if res_avail and res_avail[0] == "OK":
+                available = any(m.lower() == "vu-loading" for m in res_avail[1:])
+        except RconError:
+            pass
+
+        try:
+            res_desc = rcon.execute("vars.serverDescription")
+            if res_desc and res_desc[0] == "OK" and len(res_desc) > 1:
+                server_description = res_desc[1]
+        except RconError:
+            pass
+
+        try:
+            res_cfg = rcon.execute("vuloading.getConfig")
+            if res_cfg and res_cfg[0] == "OK" and len(res_cfg) > 1:
+                parsed = json.loads(res_cfg[1])
+                if isinstance(parsed, dict):
+                    rcon_bridge = True
+                    raw_rules = parsed.get("rules")
+                    rcon_rules = [str(x) for x in raw_rules] if isinstance(raw_rules, list) else []
+                    raw_maps = parsed.get("maps")
+                    rcon_maps = {}
+                    if isinstance(raw_maps, dict):
+                        for mk, mv in raw_maps.items():
+                            if isinstance(mv, list):
+                                urls = [str(u).strip() for u in mv if str(u).strip()]
+                                if urls:
+                                    rcon_maps[str(mk)] = urls
+        except (RconError, ValueError, TypeError):
+            pass
+
+        file_exists, file_rules, file_maps = read_vu_loading_config(cfg.startup_txt_path)
+        rules = rcon_rules if rcon_rules is not None else file_rules
+        maps = rcon_maps if rcon_maps is not None else file_maps
+
+        panel_overrides = store.get_panel_settings()
+        panel_rules = (
+            panel_overrides.get("rules")
+            if isinstance(panel_overrides.get("rules"), list)
+            else list(cfg.server_rules)
+        )
+
+        return {
+            "installed": available or running or configured or file_exists,
+            "running": running,
+            "configured": configured,
+            "rcon_bridge": rcon_bridge,
+            "file_sync_enabled": file_exists,
+            "server_description": server_description,
+            "rules": rules,
+            "maps": maps,
+            "panel_rules": [str(r) for r in panel_rules if str(r).strip()],
+            "cdn_base_url": VU_LOADING_CDN_BASE,
+        }
+
+    @app.put("/api/admin/vu-loading")
+    def admin_update_vu_loading(
+        body: VuLoadingUpdateRequest,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        clean_rules = [
+            str(r).replace("\r", " ").replace("\n", " ").strip()[:160]
+            for r in body.rules
+            if str(r).strip()
+        ][:50]
+
+        clean_maps: dict[str, list[str]] = {}
+        for raw_key, raw_urls in body.maps.items():
+            key = str(raw_key).strip()
+            if not key or len(key) > 64:
+                continue
+            valid_urls: list[str] = []
+            for raw_url in raw_urls[:12]:
+                url = str(raw_url).strip()
+                if url.startswith("http://") or url.startswith("https://"):
+                    valid_urls.append(url[:500])
+            if valid_urls:
+                clean_maps[key] = valid_urls
+
+        synced_description = False
+        synced_startup = False
+        if body.server_description is not None:
+            desc_clean = body.server_description.replace("\r", " ").replace("\n", " ").strip()
+            try:
+                resp_desc = rcon.execute("vars.serverDescription", desc_clean)
+                synced_description = bool(resp_desc and resp_desc[0] == "OK")
+            except RconError:
+                pass
+            synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vars.serverDescription": desc_clean})
+
+        synced_rcon = False
+        rcon_error: str | None = None
+        payload_json = json.dumps({"rules": clean_rules, "maps": clean_maps}, ensure_ascii=False)
+        try:
+            resp = rcon.execute("vuloading.setConfig", payload_json)
+            if resp and resp[0] == "OK":
+                synced_rcon = True
+            else:
+                rcon_error = " ".join(resp) if resp else "Unknown RCON response"
+        except RconError as exc:
+            rcon_error = str(exc)
+
+        synced_file = write_vu_loading_config(cfg.startup_txt_path, clean_rules, clean_maps)
+
+        store.log_admin_action(
+            admin,
+            "vuloading.update",
+            f"rules={len(clean_rules)} maps={len(clean_maps)} rcon={synced_rcon} file={synced_file}",
+        )
+        return {
+            "ok": True,
+            "rules": clean_rules,
+            "maps": clean_maps,
+            "synced_rcon": synced_rcon,
+            "synced_file": synced_file,
+            "synced_description": synced_description,
+            "synced_startup": synced_startup,
+            "rcon_error": rcon_error,
+        }
+
+    @app.post("/api/admin/vu-loading/upload-image")
+    def admin_upload_vu_loading_image(
+        body: VuLoadingImageUploadRequest,
+        request: Request,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        raw_b64 = body.image_base64.strip()
+        if raw_b64.startswith("data:"):
+            if "," not in raw_b64:
+                raise HTTPException(status_code=400, detail="Invalid data URI format")
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            image_bytes = base64.b64decode(raw_b64, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 image payload") from exc
+
+        if not image_bytes or len(image_bytes) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Image must be between 1 byte and 5 MB")
+
+        if image_bytes.startswith(b"\xff\xd8\xff"):
+            ext = "jpg"
+        elif image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            ext = "png"
+        elif image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP":
+            ext = "webp"
+        else:
+            raise HTTPException(status_code=400, detail="Image must be JPEG, PNG, or WebP")
+
+        map_dir = os.path.join(loading_images_dir, body.map_id)
+        os.makedirs(map_dir, exist_ok=True)
+        filename = f"custom-{secrets.token_hex(6)}.{ext}"
+        target = os.path.join(map_dir, filename)
+        tmp_path = f"{target}.tmp"
+        with open(tmp_path, "wb") as fh:
+            fh.write(image_bytes)
+        os.replace(tmp_path, target)
+
+        base = (body.public_url_base or "").strip().rstrip("/")
+        if not (base.startswith("http://") or base.startswith("https://")):
+            proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+            host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+            base = f"{proto}://{host}" if host else ""
+        image_url = f"{base}/loading-images/{body.map_id}/{filename}" if base else f"/loading-images/{body.map_id}/{filename}"
+
+        store.log_admin_action(
+            admin,
+            "vuloading.image.upload",
+            f"map={body.map_id} file={filename} bytes={len(image_bytes)}",
+        )
+        return {
+            "ok": True,
+            "map_id": body.map_id,
+            "filename": filename,
+            "size_bytes": len(image_bytes),
+            "url": image_url,
+        }
+
+    @app.delete("/api/admin/vu-loading/upload-image/{map_id}/{filename}")
+    def admin_delete_vu_loading_image(
+        map_id: str,
+        filename: str,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if not re.fullmatch(r"[A-Za-z0-9_]{2,48}", map_id) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{3,80}\.(jpg|jpeg|png|webp)", filename, flags=re.IGNORECASE
+        ):
+            raise HTTPException(status_code=400, detail="Invalid map or filename")
+        target = os.path.realpath(os.path.join(loading_images_dir, map_id, filename))
+        base_real = os.path.realpath(loading_images_dir)
+        if not target.startswith(base_real + os.sep):
+            raise HTTPException(status_code=400, detail="Invalid path")
+        removed = False
+        if os.path.isfile(target):
+            os.remove(target)
+            removed = True
+        store.log_admin_action(admin, "vuloading.image.delete", f"map={map_id} file={filename}")
+        return {"ok": True, "removed": removed}
 
     @app.post("/api/admin/server-banner")
     def admin_upload_server_banner(
