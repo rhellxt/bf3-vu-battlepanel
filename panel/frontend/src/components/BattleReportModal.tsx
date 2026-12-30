@@ -759,7 +759,7 @@ export function BattleReportModal({
                           </div>
 
                           {imgUrl && (
-                            <div className="my-2 flex h-14 items-center justify-center">
+                            <div className="my-2 flex h-20 items-center justify-center">
                               <img
                                 src={imgUrl}
                                 alt={w.weapon_name}
@@ -767,7 +767,7 @@ export function BattleReportModal({
                                 onError={(e) => {
                                   e.currentTarget.style.display = 'none'
                                 }}
-                                className="max-h-14 w-auto max-w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] transition duration-200 group-hover:scale-105"
+                                className="max-h-20 w-auto max-w-full object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.7)] transition duration-200 group-hover:scale-105"
                               />
                             </div>
                           )}

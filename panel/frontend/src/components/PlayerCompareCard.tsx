@@ -223,23 +223,7 @@ export function PlayerCompareCard({
             const imgB = getWeaponImageUrl(topB?.weapon_id, topB?.weapon_name)
             return (
               <div className="grid gap-3 border-t border-slate-800 pt-3 text-xs sm:grid-cols-2">
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-cyan-500/20 bg-gradient-to-r from-cyan-500/10 to-slate-900/60 px-3.5 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Crosshair className="h-4 w-4 shrink-0 text-cyan-400" />
-                    <div className="min-w-0">
-                      <div className="font-mono text-[10px] tracking-wider text-cyan-300/80 uppercase">
-                        {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
-                      </div>
-                      <div className="truncate font-display text-sm font-bold text-white">
-                        {topA?.weapon_name ?? '—'}
-                      </div>
-                      {topA && (
-                        <div className="font-mono text-[10px] text-slate-400">
-                          {(topA.kills + topA.bot_kills).toLocaleString(locale)} kills
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                <div className="relative flex min-h-[88px] items-center overflow-hidden rounded-lg border border-cyan-500/25 bg-gradient-to-r from-cyan-500/15 via-[#0c1a27] to-[#0a131c] px-4 py-3">
                   {imgA && (
                     <img
                       src={imgA}
@@ -248,12 +232,26 @@ export function PlayerCompareCard({
                       onError={(e) => {
                         e.currentTarget.style.display = 'none'
                       }}
-                      className="h-11 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] sm:h-12"
+                      className="pointer-events-none absolute top-1/2 right-4 h-24 w-auto -translate-y-1/2 -scale-x-100 object-contain opacity-90 drop-shadow-[0_6px_16px_rgba(34,211,238,0.22)] sm:right-6 sm:h-28"
                     />
                   )}
+                  <div className="relative z-10 min-w-0 pr-32 sm:pr-44">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider text-cyan-300 uppercase">
+                      <Crosshair className="h-3.5 w-3.5 shrink-0" />
+                      {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
+                    </div>
+                    <div className="mt-1 truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                      {topA?.weapon_name ?? '—'}
+                    </div>
+                    {topA && (
+                      <div className="mt-0.5 font-mono text-xs text-cyan-200/80">
+                        {(topA.kills + topA.bot_kills).toLocaleString(locale)} kills
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-[#f26b1d]/20 bg-gradient-to-l from-[#f26b1d]/10 to-slate-900/60 px-3.5 py-2.5">
+                <div className="relative flex min-h-[88px] items-center justify-end overflow-hidden rounded-lg border border-[#f26b1d]/25 bg-gradient-to-l from-[#f26b1d]/15 via-[#181519] to-[#0a131c] px-4 py-3 text-right">
                   {imgB && (
                     <img
                       src={imgB}
@@ -262,24 +260,22 @@ export function PlayerCompareCard({
                       onError={(e) => {
                         e.currentTarget.style.display = 'none'
                       }}
-                      className="h-11 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] sm:h-12"
+                      className="pointer-events-none absolute top-1/2 left-4 h-24 w-auto -translate-y-1/2 object-contain opacity-90 drop-shadow-[0_6px_16px_rgba(242,107,29,0.22)] sm:left-6 sm:h-28"
                     />
                   )}
-                  <div className="ml-auto flex min-w-0 items-center justify-end gap-2 text-right">
-                    <div className="min-w-0">
-                      <div className="font-mono text-[10px] tracking-wider text-orange-300/80 uppercase">
-                        {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
-                      </div>
-                      <div className="truncate font-display text-sm font-bold text-white">
-                        {topB?.weapon_name ?? '—'}
-                      </div>
-                      {topB && (
-                        <div className="font-mono text-[10px] text-slate-400">
-                          {(topB.kills + topB.bot_kills).toLocaleString(locale)} kills
-                        </div>
-                      )}
+                  <div className="relative z-10 min-w-0 pl-32 sm:pl-44">
+                    <div className="flex items-center justify-end gap-1.5 font-mono text-[10px] font-bold tracking-wider text-orange-300 uppercase">
+                      {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
+                      <Crosshair className="h-3.5 w-3.5 shrink-0 text-[#f26b1d]" />
                     </div>
-                    <Crosshair className="h-4 w-4 shrink-0 text-[#f26b1d]" />
+                    <div className="mt-1 truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                      {topB?.weapon_name ?? '—'}
+                    </div>
+                    {topB && (
+                      <div className="mt-0.5 font-mono text-xs text-orange-200/80">
+                        {(topB.kills + topB.bot_kills).toLocaleString(locale)} kills
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
