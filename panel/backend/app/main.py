@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import html
 import json
 import logging
@@ -84,6 +86,7 @@ ALLOWED_SERVER_VARS: set[str] = {
     "vu.SuppressionMultiplier",
     "vu.SquadSize",
     "vu.TimeScale",
+    "vu.ServerBanner",
 }
 
 GAMEPLAY_PRESETS: dict[str, dict[str, str]] = {
@@ -249,6 +252,7 @@ class ResetStatsRequest(BaseModel):
 class PanelSettingsRequest(BaseModel):
     title: str | None = Field(default=None, max_length=120)
     subtitle: str | None = Field(default=None, max_length=200)
+    server_name: str | None = Field(default=None, max_length=120)
     join_address: str | None = Field(default=None, max_length=120)
     footer_text: str | None = Field(default=None, max_length=240)
     rules: list[str] | None = Field(default=None, max_length=20)
@@ -258,6 +262,12 @@ class PanelSettingsRequest(BaseModel):
 
 class ServerVarsRequest(BaseModel):
     vars: dict[str, str] = Field(default_factory=dict)
+
+
+class ServerBannerUploadRequest(BaseModel):
+    image_base64: str = Field(min_length=16, max_length=4_000_000)
+    apply_rcon: bool = True
+    public_url: str | None = Field(default=None, max_length=300)
 
 
 class ModToggleRequest(BaseModel):
@@ -332,6 +342,7 @@ class FunBotsActionRequest(BaseModel):
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
     cfg = settings or load_settings()
     store = RankingStore(cfg.db_path)
+    banner_file_path = os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)), "server-banner.jpg")
     rcon = FrostbiteRconClient(
         host=cfg.rcon_host,
         port=cfg.rcon_port,
@@ -928,6 +939,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             live_error = str(exc)
 
         snap = collector.get_snapshot()
+        banner_exists = os.path.isfile(banner_file_path)
         return {
             "panel": {
                 "title": panel_overrides.get("title") or cfg.server_title,
@@ -948,6 +960,16 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "vu": live_data["vu"],
             "mods": live_data["mods"],
             "server_name": (snap.get("server") or {}).get("server_name") or live_data["vars"].get("vars.serverName", ""),
+            "banner": {
+                "exists": banner_exists,
+                "size_bytes": os.path.getsize(banner_file_path) if banner_exists else 0,
+                "updated_at": datetime.fromtimestamp(
+                    os.path.getmtime(banner_file_path), tz=timezone.utc
+                ).isoformat()
+                if banner_exists
+                else None,
+                "live_url": live_data["vars"].get("vu.ServerBanner", ""),
+            },
         }
 
     @app.get("/api/admin/funbots")
@@ -1083,21 +1105,130 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         saved = store.set_panel_settings(updates)
         synced_rcon = False
         synced_startup = False
-        if body.sync_server_name and body.title and body.title.strip():
-            new_name = body.title.strip()
-            run_rcon_or_502("vars.serverName", new_name)
+        new_server_name: str | None = None
+        if body.server_name is not None and body.server_name.strip():
+            new_server_name = body.server_name.strip()
+        elif body.sync_server_name and body.title and body.title.strip():
+            new_server_name = body.title.strip()
+
+        if new_server_name:
+            run_rcon_or_502("vars.serverName", new_server_name)
             synced_rcon = True
-            synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vars.serverName": new_name})
+            synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vars.serverName": new_server_name})
 
         store.log_admin_action(
             admin,
             "panel.settings",
-            f"keys={sorted(updates.keys())} sync_server_name={synced_rcon} startup_sync={synced_startup}",
+            f"keys={sorted(updates.keys())} server_name_updated={synced_rcon} startup_sync={synced_startup}",
         )
         collector.poll_once()
         return {
             "ok": True,
             "saved": saved,
+            "synced_rcon": synced_rcon,
+            "synced_startup": synced_startup,
+        }
+
+    @app.api_route("/server-banner.jpg", methods=["GET", "HEAD"])
+    def get_server_banner() -> Response:
+        if not os.path.isfile(banner_file_path):
+            raise HTTPException(status_code=404, detail="Server banner not configured")
+        return FileResponse(
+            banner_file_path,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    @app.post("/api/admin/server-banner")
+    def admin_upload_server_banner(
+        body: ServerBannerUploadRequest,
+        request: Request,
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        raw_b64 = body.image_base64.strip()
+        if raw_b64.startswith("data:"):
+            if "," not in raw_b64:
+                raise HTTPException(status_code=400, detail="Invalid data URI format")
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            image_bytes = base64.b64decode(raw_b64, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 image payload") from exc
+
+        if not image_bytes or len(image_bytes) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Banner image must be between 1 byte and 2 MB")
+        if not image_bytes.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(
+                status_code=400,
+                detail="Banner must be a valid JPEG (.jpg) image (VU requirement)",
+            )
+
+        os.makedirs(os.path.dirname(banner_file_path), exist_ok=True)
+        tmp_path = f"{banner_file_path}.tmp"
+        with open(tmp_path, "wb") as fh:
+            fh.write(image_bytes)
+        os.replace(tmp_path, banner_file_path)
+
+        banner_url = (body.public_url or "").strip()
+        if banner_url and not (
+            (banner_url.startswith("http://") or banner_url.startswith("https://"))
+            and banner_url.lower().endswith(".jpg")
+        ):
+            banner_url = ""
+        if not banner_url:
+            proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+            host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+            if host:
+                banner_url = f"{proto}://{host}/server-banner.jpg"
+
+        synced_rcon = False
+        synced_startup = False
+        rcon_error: str | None = None
+        if body.apply_rcon and banner_url:
+            try:
+                resp = rcon.execute("vu.ServerBanner", banner_url)
+                if resp and resp[0] == "OK":
+                    synced_rcon = True
+                else:
+                    rcon_error = f"RCON rejected vu.ServerBanner: {' '.join(resp)}"
+            except RconError as exc:
+                rcon_error = str(exc)
+            synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vu.ServerBanner": banner_url})
+
+        store.log_admin_action(
+            admin,
+            "server.banner.upload",
+            f"bytes={len(image_bytes)} rcon={synced_rcon} startup={synced_startup}",
+        )
+        return {
+            "ok": True,
+            "size_bytes": len(image_bytes),
+            "banner_url": banner_url,
+            "synced_rcon": synced_rcon,
+            "synced_startup": synced_startup,
+            "rcon_error": rcon_error,
+        }
+
+    @app.delete("/api/admin/server-banner")
+    def admin_delete_server_banner(
+        admin: str = Depends(require_superadmin),
+    ) -> dict[str, Any]:
+        if os.path.isfile(banner_file_path):
+            os.remove(banner_file_path)
+        synced_rcon = False
+        try:
+            resp = rcon.execute("vu.ServerBanner", "")
+            synced_rcon = bool(resp and resp[0] == "OK")
+        except RconError:
+            pass
+        synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vu.ServerBanner": ""})
+        store.log_admin_action(
+            admin,
+            "server.banner.delete",
+            f"rcon={synced_rcon} startup={synced_startup}",
+        )
+        return {
+            "ok": True,
             "synced_rcon": synced_rcon,
             "synced_startup": synced_startup,
         }

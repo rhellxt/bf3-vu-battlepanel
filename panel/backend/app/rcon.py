@@ -431,6 +431,7 @@ class FrostbiteRconClient:
             "vu.SuppressionMultiplier",
             "vu.SquadSize",
             "vu.TimeScale",
+            "vu.ServerBanner",
         ]
         commands = [[k] for k in var_keys] + [
             ["vu.FrequencyMode"],

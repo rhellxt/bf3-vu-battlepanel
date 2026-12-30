@@ -3,8 +3,10 @@ import {
   Ban,
   Bot,
   CheckCircle2,
+  Copy,
   Cpu,
   Gamepad2,
+  Image as ImageIcon,
   KeyRound,
   Map as MapIcon,
   Package,
@@ -15,10 +17,11 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  Upload,
   UserPlus,
   Users,
 } from 'lucide-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { api } from '../api'
 import type { Locale, Messages } from '../i18n'
 import type { AdminSettingsResponse, AdminUserEntry, AuditEntry, MapEntry, PlayerInfo, UserRole } from '../types'
@@ -169,11 +172,16 @@ export function AdminSettingsPanel({
   // Branding form state
   const [title, setTitle] = useState('')
   const [subtitle, setSubtitle] = useState('')
+  const [serverName, setServerName] = useState('')
+  const [initialServerName, setInitialServerName] = useState('')
   const [joinAddress, setJoinAddress] = useState('')
   const [footerText, setFooterText] = useState('')
   const [rulesText, setRulesText] = useState('')
   const [rankingNote, setRankingNote] = useState('')
-  const [syncServerName, setSyncServerName] = useState(true)
+  const [bannerDraftDataUrl, setBannerDraftDataUrl] = useState<string | null>(null)
+  const [bannerDraftSizeKb, setBannerDraftSizeKb] = useState<number>(0)
+  const [bannerCacheBust, setBannerCacheBust] = useState<number>(() => Date.now())
+  const [bannerBusy, setBannerBusy] = useState(false)
 
   // Live vars editable fields
   const [soldierHealth, setSoldierHealth] = useState('100')
@@ -197,6 +205,9 @@ export function AdminSettingsPanel({
       setCfg(data)
       setTitle(data.panel.title)
       setSubtitle(data.panel.subtitle)
+      const liveServerName = data.server_name || data.vars['vars.serverName'] || ''
+      setServerName(liveServerName)
+      setInitialServerName(liveServerName)
       setJoinAddress(data.panel.join_address)
       setFooterText(data.panel.footer_text)
       setRulesText(data.panel.rules.join('\n'))
@@ -255,14 +266,17 @@ export function AdminSettingsPanel({
         .split('\n')
         .map((r) => r.trim())
         .filter(Boolean)
+      const trimmedServerName = serverName.trim()
+      const serverNameChanged =
+        trimmedServerName.length > 0 && trimmedServerName !== initialServerName.trim()
       const res = await api.updatePanelSettings({
         title,
         subtitle,
+        ...(serverNameChanged ? { server_name: trimmedServerName } : {}),
         join_address: joinAddress,
         footer_text: footerText,
         rules,
         ranking_note: rankingNote,
-        sync_server_name: syncServerName,
       })
       const suffix = res.synced_startup
         ? isPt
@@ -279,6 +293,110 @@ export function AdminSettingsPanel({
       onNotify('err', err instanceof Error ? err.message : t.errCommand)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSelectBannerFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      onNotify('err', isPt ? 'Selecione um arquivo de imagem válido.' : 'Please select a valid image file.')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const targetW = 1378
+        const targetH = 162
+        const canvas = document.createElement('canvas')
+        canvas.width = targetW
+        canvas.height = targetH
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          onNotify('err', isPt ? 'Falha ao processar imagem no navegador.' : 'Failed to process image in browser.')
+          return
+        }
+        // Center-crop (cover) to VU's recommended 1378x162 aspect ratio
+        const scale = Math.max(targetW / img.width, targetH / img.height)
+        const drawW = img.width * scale
+        const drawH = img.height * scale
+        const offsetX = (targetW - drawW) / 2
+        const offsetY = (targetH - drawH) / 2
+        ctx.fillStyle = '#091119'
+        ctx.fillRect(0, 0, targetW, targetH)
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(img, offsetX, offsetY, drawW, drawH)
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
+        const approxBytes = Math.round((dataUrl.length * 3) / 4)
+        setBannerDraftDataUrl(dataUrl)
+        setBannerDraftSizeKb(Math.max(1, Math.round(approxBytes / 1024)))
+      }
+      img.onerror = () => {
+        onNotify('err', isPt ? 'Não foi possível ler a imagem selecionada.' : 'Could not decode the selected image.')
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleUploadBanner = async () => {
+    if (!bannerDraftDataUrl) return
+    setBannerBusy(true)
+    try {
+      const publicUrl = `${window.location.origin}/server-banner.jpg`
+      const res = await api.uploadServerBanner({
+        image_base64: bannerDraftDataUrl,
+        apply_rcon: true,
+        public_url: publicUrl,
+      })
+      setBannerDraftDataUrl(null)
+      setBannerCacheBust(Date.now())
+      const notes: string[] = []
+      if (res.synced_rcon) notes.push('RCON OK')
+      if (res.synced_startup) notes.push('Startup.txt OK')
+      if (res.rcon_error) notes.push(`RCON: ${res.rcon_error}`)
+      const detail = notes.length > 0 ? ` (${notes.join(' · ')})` : ''
+      onNotify(
+        'ok',
+        (isPt ? 'Banner enviado e publicado em /server-banner.jpg!' : 'Banner uploaded and hosted at /server-banner.jpg!') +
+          detail,
+      )
+      await Promise.all([loadSettings(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setBannerBusy(false)
+    }
+  }
+
+  const handleDeleteBanner = async () => {
+    if (!window.confirm(isPt ? 'Remover o banner hospedado no painel?' : 'Remove the hosted server banner?')) {
+      return
+    }
+    setBannerBusy(true)
+    try {
+      await api.deleteServerBanner()
+      setBannerDraftDataUrl(null)
+      setBannerCacheBust(Date.now())
+      onNotify('ok', isPt ? 'Banner removido.' : 'Server banner removed.')
+      await Promise.all([loadSettings(), onRefreshAudit()])
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : t.errCommand)
+    } finally {
+      setBannerBusy(false)
+    }
+  }
+
+  const handleCopyStartupBannerLine = async () => {
+    const line = `vu.ServerBanner "${window.location.origin}/server-banner.jpg"`
+    try {
+      await navigator.clipboard.writeText(line)
+      onNotify('ok', isPt ? 'Linha do Startup.txt copiada!' : 'Startup.txt line copied!')
+    } catch {
+      onNotify('err', isPt ? 'Não foi possível copiar automaticamente.' : 'Could not copy to clipboard.')
     }
   }
 
@@ -710,6 +828,7 @@ export function AdminSettingsPanel({
 
       {/* SECTION 2: Branding & Text */}
       {section === 'branding' && (
+        <div className="space-y-4">
         <form onSubmit={handleSaveBranding} className="grid gap-4 lg:grid-cols-2">
           <section className="hud-card space-y-3 rounded-lg p-4">
             <h3 className="hud-title text-sm font-bold text-white">
@@ -718,7 +837,7 @@ export function AdminSettingsPanel({
 
             <div>
               <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
-                {isPt ? 'Título / Nome do Servidor' : 'Server Title / Name'}
+                {isPt ? 'Título do Site (Painel)' : 'Site Title (Panel)'}
               </label>
               <input
                 type="text"
@@ -726,22 +845,6 @@ export function AdminSettingsPanel({
                 onChange={(e) => setTitle(e.target.value)}
                 className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
               />
-              <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={syncServerName}
-                  onChange={(e) => setSyncServerName(e.target.checked)}
-                  className="accent-[#f26b1d]"
-                />
-                {isPt
-                  ? 'Atualizar também o nome no jogo ao vivo (vars.serverName via RCON)'
-                  : 'Also update in-game server name live (vars.serverName via RCON)'}
-              </label>
-              <p className="mt-1 text-[11px] text-slate-500">
-                {isPt
-                  ? 'Obs.: No Pelican Panel, o nome volta para o SERVER_NAME do Startup se o container reiniciar.'
-                  : 'Note: Under Pelican Panel, restarting the container re-applies Pelican’s SERVER_NAME variable.'}
-              </p>
             </div>
 
             <div>
@@ -754,6 +857,24 @@ export function AdminSettingsPanel({
                 onChange={(e) => setSubtitle(e.target.value)}
                 className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
               />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
+                {isPt ? 'Nome do Servidor no Jogo (vars.serverName)' : 'In-Game Server Name (vars.serverName)'}
+              </label>
+              <input
+                type="text"
+                value={serverName}
+                onChange={(e) => setServerName(e.target.value)}
+                placeholder={isPt ? 'Nome exibido na lista de servidores do VU' : 'Name shown in the VU server browser'}
+                className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                {isPt
+                  ? 'Atualiza ao vivo via RCON quando alterado. No Pelican Panel, o nome volta para o SERVER_NAME do Startup se o container reiniciar.'
+                  : 'Updates live via RCON when changed. Under Pelican Panel, restarting the container re-applies Pelican’s SERVER_NAME variable.'}
+              </p>
             </div>
 
             <div>
@@ -839,6 +960,152 @@ export function AdminSettingsPanel({
             </div>
           </section>
         </form>
+
+        {/* VU Server Browser Banner Uploader */}
+        <section className="hud-card space-y-3 rounded-lg p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="hud-title flex items-center gap-2 text-sm font-bold text-white">
+                <ImageIcon className="h-4 w-4 text-[#f26b1d]" />
+                {isPt
+                  ? 'BANNER NA LISTA DE SERVIDORES DO VU (vu.ServerBanner)'
+                  : 'VU SERVER BROWSER BANNER (vu.ServerBanner)'}
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {isPt
+                  ? 'Envie qualquer imagem (PNG, JPG ou WebP). O painel recorta e converte automaticamente para JPEG 1378×162 px (padrão oficial do VU) e hospeda em /server-banner.jpg.'
+                  : 'Upload any image (PNG, JPG, or WebP). The panel automatically crops and converts it to 1378×162 px JPEG (official VU spec) and hosts it at /server-banner.jpg.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="hud-title inline-flex cursor-pointer items-center gap-1.5 rounded border border-cyan-500/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25">
+                <Upload className="h-3.5 w-3.5" />
+                {isPt ? 'Escolher Imagem' : 'Choose Image'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleSelectBannerFile}
+                  className="hidden"
+                />
+              </label>
+
+              {bannerDraftDataUrl && (
+                <>
+                  <button
+                    type="button"
+                    disabled={bannerBusy}
+                    onClick={() => void handleUploadBanner()}
+                    className="hud-title inline-flex items-center gap-1.5 rounded bg-[#f26b1d] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-orange-500 disabled:opacity-40"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {bannerBusy
+                      ? isPt
+                        ? 'Enviando...'
+                        : 'Uploading...'
+                      : isPt
+                        ? `Enviar & Aplicar (${bannerDraftSizeKb} KB)`
+                        : `Upload & Apply (${bannerDraftSizeKb} KB)`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bannerBusy}
+                    onClick={() => setBannerDraftDataUrl(null)}
+                    className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800/70"
+                  >
+                    {isPt ? 'Cancelar' : 'Cancel'}
+                  </button>
+                </>
+              )}
+
+              {cfg?.banner?.exists && !bannerDraftDataUrl && (
+                <button
+                  type="button"
+                  disabled={bannerBusy}
+                  onClick={() => void handleDeleteBanner()}
+                  className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {isPt ? 'Remover' : 'Remove'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 1378x162 aspect-ratio live preview */}
+          <div className="overflow-hidden rounded-md border border-[#233b50] bg-[#070e15]">
+            {bannerDraftDataUrl ? (
+              <div>
+                <div className="border-b border-[#233b50] bg-[#f26b1d]/15 px-3 py-1 font-mono text-[10px] font-semibold tracking-wider text-orange-300 uppercase">
+                  {isPt
+                    ? 'Prévia do novo banner (1378×162 JPG — clique em "Enviar & Aplicar" para publicar)'
+                    : 'New banner preview (1378×162 JPG — click "Upload & Apply" to publish)'}
+                </div>
+                <img
+                  src={bannerDraftDataUrl}
+                  alt="New VU Server Banner Preview"
+                  className="block w-full object-cover"
+                  style={{ aspectRatio: '1378 / 162' }}
+                />
+              </div>
+            ) : cfg?.banner?.exists ? (
+              <div>
+                <div className="flex items-center justify-between border-b border-[#233b50] bg-emerald-500/10 px-3 py-1 font-mono text-[10px] text-emerald-300">
+                  <span>
+                    {isPt ? 'Banner atual hospedado' : 'Current hosted banner'} ·{' '}
+                    {Math.max(1, Math.round(cfg.banner.size_bytes / 1024))} KB
+                  </span>
+                  {cfg.banner.live_url && (
+                    <span className="truncate text-slate-400">
+                      RCON: {cfg.banner.live_url}
+                    </span>
+                  )}
+                </div>
+                <img
+                  src={`/server-banner.jpg?t=${bannerCacheBust}`}
+                  alt="Current VU Server Banner"
+                  className="block w-full object-cover"
+                  style={{ aspectRatio: '1378 / 162' }}
+                />
+              </div>
+            ) : (
+              <div
+                className="flex flex-col items-center justify-center gap-1 text-center text-xs text-slate-500"
+                style={{ aspectRatio: '1378 / 162', minHeight: '72px' }}
+              >
+                <ImageIcon className="h-5 w-5 opacity-50" />
+                <span>
+                  {isPt
+                    ? 'Nenhum banner enviado ainda (proporção recomendada: 1378×162 px)'
+                    : 'No server banner uploaded yet (recommended size: 1378×162 px)'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Startup.txt persistence helper */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#1d3145] bg-[#0a131c] px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                {isPt
+                  ? 'Linha para Startup.txt (para persistir após reiniciar o container no Pelican)'
+                  : 'Startup.txt line (to persist across container restarts in Pelican)'}
+              </div>
+              <code className="mt-0.5 block truncate font-mono text-xs text-cyan-300">
+                {`vu.ServerBanner "${window.location.origin}/server-banner.jpg"`}
+              </code>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyStartupBannerLine()}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/70 px-2.5 py-1 text-xs text-slate-200 hover:border-cyan-400/60 hover:text-cyan-200"
+            >
+              <Copy className="h-3 w-3" />
+              {isPt ? 'Copiar' : 'Copy'}
+            </button>
+          </div>
+        </section>
+        </div>
       )}
 
       {/* SECTION 3: Gameplay & Presets */}

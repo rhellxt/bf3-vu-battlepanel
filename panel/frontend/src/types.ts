@@ -173,6 +173,12 @@ export interface AdminSettingsResponse {
     configured: string[]
   }
   server_name: string
+  banner?: {
+    exists: boolean
+    size_bytes: number
+    updated_at: string | null
+    live_url: string
+  }
 }
 
 export interface WeaponStat {

@@ -4,6 +4,16 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **VU Server Browser Banner Uploader (`vu.ServerBanner`):** Added a Superadmin banner uploader in
+  **Admin → Branding & Text** that accepts any image (PNG/JPG/WebP), auto-crops and converts it in
+  the browser to VU's official **1378×162 px JPEG** spec, hosts it publicly at
+  `GET /server-banner.jpg` (persisted in `/data/server-banner.jpg`), applies `vu.ServerBanner` via
+  RCON / `Startup.txt`, and provides a 1-click copyable `Startup.txt` line for Pelican setups.
+- **Separate Site Title and In-Game Server Name:** Split the Branding & Text form into independent
+  **Site Title (Panel)** (`panel.title`), **Subtitle** (`panel.subtitle`), and **In-Game Server
+  Name (`vars.serverName`)** fields (with `server_name` support in `PUT /api/admin/panel-settings`)
+  so admins can brand the web panel separately from the VU server browser name without touching
+  RCON when only panel text changes.
 - **Expanded Live Gameplay & VU Controls:** Added 5 live ON/OFF toggles (`vars.miniMapSpotting`,
   `vars.3pCam`, `vars.nameTag`, `vars.onlySquadLeaderSpawn`, `vu.VehicleDisablingEnabled`) and 9
   live match parameters (`vars.bulletDamage`, `vu.SuppressionMultiplier`, `vars.vehicleSpawnDelay`,

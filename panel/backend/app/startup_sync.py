@@ -9,11 +9,17 @@ from pathlib import Path
 logger = logging.getLogger("bf3panel.startup_sync")
 
 BLOCKED_KEYS = {"admin.password"}
+ALWAYS_QUOTED_KEYS = {
+    "vu.serverbanner",
+    "vars.servername",
+    "vars.servermessage",
+    "vars.serverdescription",
+}
 
 
 def _format_startup_line(key: str, value: str) -> str:
     clean = str(value).replace("\r", " ").replace("\n", " ")
-    if clean == "" or any(ch.isspace() for ch in clean):
+    if clean == "" or key.lower() in ALWAYS_QUOTED_KEYS or any(ch.isspace() for ch in clean):
         escaped = clean.replace('"', '\\"')
         return f'{key} "{escaped}"'
     return f"{key} {clean}"
@@ -63,8 +69,13 @@ def sync_startup_vars(startup_path: str, updates: dict[str, str]) -> bool:
             if token not in seen:
                 out_lines.append(_format_startup_line(orig_key, val))
 
+        orig_mode = path.stat().st_mode & 0o777
         tmp_path = path.with_suffix(path.suffix + ".tmp")
         tmp_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        try:
+            os.chmod(tmp_path, orig_mode)
+        except OSError:
+            pass
         os.replace(tmp_path, path)
         return True
     except OSError as exc:

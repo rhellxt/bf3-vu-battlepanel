@@ -192,6 +192,7 @@ export const api = {
   updatePanelSettings: (payload: {
     title?: string
     subtitle?: string
+    server_name?: string
     join_address?: string
     footer_text?: string
     rules?: string[]
@@ -210,6 +211,27 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ vars }),
     }),
+  uploadServerBanner: (payload: {
+    image_base64: string
+    apply_rcon?: boolean
+    public_url?: string
+  }) =>
+    request<{
+      ok: boolean
+      size_bytes: number
+      banner_url: string
+      synced_rcon: boolean
+      synced_startup: boolean
+      rcon_error: string | null
+    }>('/api/admin/server-banner', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteServerBanner: () =>
+    request<{ ok: boolean; synced_rcon: boolean; synced_startup: boolean }>(
+      '/api/admin/server-banner',
+      { method: 'DELETE' },
+    ),
   applyPreset: (presetId: string) =>
     request<{ ok: boolean; kind: string; preset: string; synced_startup?: boolean }>(
       `/api/admin/presets/${encodeURIComponent(presetId)}`,
