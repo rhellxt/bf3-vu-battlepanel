@@ -26,6 +26,7 @@ import {
 import { api } from '../api'
 import type { Locale } from '../i18n'
 import type { BattleReportDetail, BattleReportPlayer } from '../types'
+import { getWeaponImageUrl } from '../weaponImages'
 
 interface BattleReportModalProps {
   reportId: number | null
@@ -731,30 +732,59 @@ export function BattleReportModal({
               {/* Top Weapons Used in Round */}
               {report.top_weapons.length > 0 && (
                 <div className="rounded-lg border border-[#1d3449] bg-[#09121b]/90 p-3.5">
-                  <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold tracking-wider text-slate-200 uppercase">
+                  <div className="mb-3 flex items-center gap-1.5 text-xs font-bold tracking-wider text-slate-200 uppercase">
                     <Shield className="h-3.5 w-3.5 text-cyan-400" />
                     {pt ? 'ARMAS MAIS LETAIS DO ROUND' : 'TOP WEAPONS IN THIS ROUND'}
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    {report.top_weapons.map((w) => (
-                      <div
-                        key={w.weapon_id}
-                        className="rounded border border-[#1b3146] bg-[#0d1925] px-3 py-2"
-                      >
-                        <div className="truncate text-xs font-semibold text-white">
-                          {w.weapon_name}
-                        </div>
-                        <div className="text-[10px] text-slate-400">{w.category}</div>
-                        <div className="mt-1 flex items-center justify-between font-mono text-[11px]">
-                          <span className="text-cyan-300">
-                            {w.kills} {pt ? 'kills' : 'kills'}
-                          </span>
-                          {w.headshots > 0 && (
-                            <span className="text-orange-300">{w.headshots} HS</span>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                    {report.top_weapons.map((w) => {
+                      const imgUrl = getWeaponImageUrl(w.weapon_id, w.weapon_name)
+                      return (
+                        <div
+                          key={w.weapon_id}
+                          className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-[#1b3146] bg-gradient-to-b from-[#0f1e2d] to-[#0a141f] p-3 transition hover:border-cyan-500/45"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div
+                                className="truncate font-display text-sm font-bold text-white"
+                                title={w.weapon_name}
+                              >
+                                {w.weapon_name}
+                              </div>
+                              <div className="text-[10px] tracking-wider text-slate-400 uppercase">
+                                {w.category}
+                              </div>
+                            </div>
+                          </div>
+
+                          {imgUrl && (
+                            <div className="my-2 flex h-14 items-center justify-center">
+                              <img
+                                src={imgUrl}
+                                alt={w.weapon_name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none'
+                                }}
+                                className="max-h-14 w-auto max-w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] transition duration-200 group-hover:scale-105"
+                              />
+                            </div>
                           )}
+
+                          <div className="mt-1 flex items-center justify-between border-t border-[#172b3e] pt-1.5 font-mono text-[11px]">
+                            <span className="font-bold text-cyan-300">
+                              {w.kills} {pt ? 'kills' : 'kills'}
+                            </span>
+                            {w.headshots > 0 && (
+                              <span className="rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-orange-300">
+                                {w.headshots} HS
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )}

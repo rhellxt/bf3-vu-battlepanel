@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
 import type { PlayerProfileResponse } from '../types'
+import { getWeaponImageUrl } from '../weaponImages'
 
 interface PlayerStatsModalProps {
   playerName: string | null
@@ -321,15 +322,34 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                             4,
                             Math.round(((w.kills + w.bot_kills) / maxWeaponTotal) * 100),
                           )
+                          const imgUrl = getWeaponImageUrl(w.weapon_id, w.weapon_name)
                           return (
                             <tr key={w.weapon_id} className="hover:bg-slate-800/30">
                               <td className="py-2 pr-2">
-                                <div className="font-semibold text-white">{w.weapon_name}</div>
-                                <div className="mt-1 h-1 w-32 overflow-hidden rounded-full bg-slate-800">
-                                  <div
-                                    className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-[#f26b1d]"
-                                    style={{ width: `${barPct}%` }}
-                                  />
+                                <div className="flex items-center gap-2.5">
+                                  {imgUrl && (
+                                    <div className="flex h-8 w-14 shrink-0 items-center justify-center rounded border border-[#1a2f43] bg-[#09131d] px-1">
+                                      <img
+                                        src={imgUrl}
+                                        alt={w.weapon_name}
+                                        loading="lazy"
+                                        onError={(e) => {
+                                          const box = e.currentTarget.parentElement
+                                          if (box) box.style.display = 'none'
+                                        }}
+                                        className="max-h-7 w-auto max-w-full object-contain"
+                                      />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-white">{w.weapon_name}</div>
+                                    <div className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-slate-800">
+                                      <div
+                                        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-[#f26b1d]"
+                                        style={{ width: `${barPct}%` }}
+                                      />
+                                    </div>
+                                  </div>
                                 </div>
                               </td>
                               <td className="px-2 py-2">

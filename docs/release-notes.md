@@ -4,6 +4,11 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Battlelog Weapon & Vehicle Renders (Local Assets):** Bundled 127 transparent BF3 Battlelog
+  PNG renders (`panel/frontend/public/weapons/`, ~323 KB total) covering all primary/secondary
+  weapons, gadgets, explosives, melee, stationary weapons, and vehicles, with a canonical ID/alias
+  resolver (`weaponImages.ts`) rendered in Battle Report **Top Weapons** cards and the **Player
+  Dossier** arsenal table.
 - **Expanded Battle Report Awards & Watermark Cards:** Expanded `BattlePanelTelemetry` to v1.2.0
   (longest headshot distance, 5-second rapid multi-kills, and objective events) and added 11 new
   Battle Report highlight awards (`best_kd`, `longest_headshot`, `multi_kill`, `vehicle_ace`,
