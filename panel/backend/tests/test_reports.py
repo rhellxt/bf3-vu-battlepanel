@@ -205,6 +205,76 @@ def test_battle_report_enriched_with_vu_telemetry_mod(tmp_path: Path) -> None:
         "weapon_name": "M98B",
         "victim": "AmigoRU",
     }
+    assert detail["highlights"]["anti_vehicle"] == {"name": "rhellxt", "kills": 2}
+    assert detail["highlights"]["roadkills"] == {"name": "rhellxt", "kills": 1}
+    assert detail["highlights"]["best_kd"] == {"name": "rhellxt", "kd": 4.4, "kills": 22, "deaths": 5}
+    assert detail["highlights"]["survivor"] == {"name": "rhellxt", "deaths": 5, "kills": 22}
+
+
+def test_battle_report_extended_highlights(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "reports_ext.db")
+    store = RankingStore(cfg.db_path)
+    vu_payload = {
+        "version": "1.2.0",
+        "round_state": "last",
+        "players": {
+            "rhellxt": {
+                "revives": 4,
+                "roadkills": 2,
+                "longest_kill_m": 320,
+                "longest_kill_weapon": "Weapons/M98B/M98B",
+                "longest_kill_victim": "AmigoRU",
+                "longest_hs_m": 295,
+                "longest_hs_weapon": "Weapons/M98B/M98B",
+                "longest_hs_victim": "AmigoRU",
+                "best_multikill": 4,
+                "objectives": 5,
+                "vehicle_victim_kills": 3,
+                "kit": "Recon",
+                "vehicles": {
+                    "M1Abrams": {"kills": 6, "pvp_kills": 4, "bot_kills": 2, "headshots": 0, "pvp_headshots": 0},
+                },
+            }
+        },
+    }
+    rcon = _StubRcon(["OK", json.dumps(vu_payload)])
+    listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,  # type: ignore[arg-type]
+        snapshot_provider=_sample_snapshot,
+    )
+
+    # Simulate PvP rivalry (nemesis), explosives, and melee kills
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Weapons/M67/M67", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Weapons/M67/M67", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Weapons/Knife/Knife", "false"])
+
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "250", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    reports = store.list_battle_reports(limit=10)
+    assert len(reports) == 1
+    detail = store.get_battle_report(reports[0]["id"])
+    assert detail is not None
+    hl = detail["highlights"]
+    assert hl["longest_headshot"] == {
+        "name": "rhellxt",
+        "distance_m": 295,
+        "weapon_name": "M98B",
+        "victim": "AmigoRU",
+    }
+    assert hl["multi_kill"] == {"name": "rhellxt", "count": 4}
+    assert hl["vehicle_ace"] == {"name": "rhellxt", "kills": 6, "vehicle_name": "M1 Abrams"}
+    assert hl["anti_vehicle"] == {"name": "rhellxt", "kills": 3}
+    assert hl["explosives_master"] == {"name": "rhellxt", "kills": 2}
+    assert hl["melee_king"] == {"name": "rhellxt", "kills": 1}
+    assert hl["roadkills"] == {"name": "rhellxt", "kills": 2}
+    assert hl["nemesis"] == {"killer": "rhellxt", "victim": "AmigoRU", "kills": 3}
+    assert hl["objective_hero"] == {"name": "rhellxt", "objectives": 5}
+    assert hl["best_kd"] == {"name": "rhellxt", "kd": 4.4, "kills": 22, "deaths": 5}
+    assert hl["survivor"] == {"name": "rhellxt", "deaths": 5, "kills": 22}
 
 
 def test_vu_telemetry_individualizes_vehicles_and_reconciles_death_bucket(tmp_path: Path) -> None:

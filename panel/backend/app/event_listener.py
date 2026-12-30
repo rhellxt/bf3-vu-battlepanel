@@ -52,8 +52,10 @@ class RconEventListener:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._streaks: dict[str, int] = {}
+        self._multikill_window: dict[str, tuple[float, int]] = {}
         self._round_player_stats: dict[str, dict[str, int]] = {}
         self._round_weapons: dict[str, dict[str, Any]] = {}
+        self._round_rivalries: dict[tuple[str, str], dict[str, Any]] = {}
         self._pending_round_over: dict[str, Any] | None = None
         self._last_report_saved_at: float = 0.0
         self._killfeed: deque[dict[str, Any]] = deque(maxlen=40)
@@ -100,8 +102,10 @@ class RconEventListener:
         """Clear in-memory streaks, active round weapons, and killfeed after a stats reset."""
         with self._lock:
             self._streaks.clear()
+            self._multikill_window.clear()
             self._round_player_stats.clear()
             self._round_weapons.clear()
+            self._round_rivalries.clear()
             self._killfeed.clear()
 
     def flush_pending_round_over(self, force: bool = False) -> int | None:
@@ -127,6 +131,7 @@ class RconEventListener:
             bot_count=pending["bot_count"],
             round_kill_stats=pending["round_kill_stats"],
             round_weapons=pending["round_weapons"],
+            round_rivalries=pending.get("round_rivalries"),
             vu_telemetry=vu_telemetry,
         )
         if report_id is not None:
@@ -172,9 +177,12 @@ class RconEventListener:
             with self._lock:
                 round_kill_stats = {k: dict(v) for k, v in self._round_player_stats.items()}
                 round_weapons = {k: dict(v) for k, v in self._round_weapons.items()}
+                round_rivalries = [dict(v) for v in self._round_rivalries.values()]
                 self._streaks.clear()
+                self._multikill_window.clear()
                 self._round_player_stats.clear()
                 self._round_weapons.clear()
+                self._round_rivalries.clear()
                 self._pending_round_over = {
                     "started_at": time.monotonic(),
                     "map_id": str(server.get("map_id") or ""),
@@ -187,6 +195,7 @@ class RconEventListener:
                     "bot_count": fallback_bots,
                     "round_kill_stats": round_kill_stats,
                     "round_weapons": round_weapons,
+                    "round_rivalries": round_rivalries,
                 }
             return None
 
@@ -253,15 +262,37 @@ class RconEventListener:
                 if killer and not killer_is_bot and killer.lower() != victim.lower():
                     k_key = killer.lower()
                     ps = self._round_player_stats.setdefault(
-                        k_key, {"headshots": 0, "best_streak": 0, "melee_kills": 0}
+                        k_key,
+                        {
+                            "headshots": 0,
+                            "best_streak": 0,
+                            "melee_kills": 0,
+                            "explosive_kills": 0,
+                            "best_multikill": 0,
+                        },
                     )
                     if not victim_is_bot:
                         if headshot:
                             ps["headshots"] += 1
                         if killer_streak > ps["best_streak"]:
                             ps["best_streak"] = killer_streak
-                        if entry["weapon_category"] == "Melee":
-                            ps["melee_kills"] += 1
+                        r_key = (k_key, victim.lower())
+                        rv = self._round_rivalries.setdefault(
+                            r_key, {"killer": killer, "victim": victim, "kills": 0}
+                        )
+                        rv["kills"] += 1
+
+                    if entry["weapon_category"] == "Melee":
+                        ps["melee_kills"] += 1
+                    elif entry["weapon_category"] == "Explosive":
+                        ps["explosive_kills"] += 1
+
+                    now_ts = time.monotonic()
+                    prev_ts, prev_mk = self._multikill_window.get(k_key, (0.0, 0))
+                    cur_mk = (prev_mk + 1) if (now_ts - prev_ts) <= 5.0 else 1
+                    self._multikill_window[k_key] = (now_ts, cur_mk)
+                    if cur_mk > ps["best_multikill"]:
+                        ps["best_multikill"] = cur_mk
 
                     w_id = entry["weapon_id"]
                     ws = self._round_weapons.setdefault(

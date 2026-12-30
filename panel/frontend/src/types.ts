@@ -234,8 +234,10 @@ export interface PlayerProfileResponse {
 export interface BattleReportHighlights {
   mvp?: { name: string; score: number; kills: number; deaths: number; team_id: number } | null
   top_killer?: { name: string; kills: number; deaths: number; team_id: number } | null
+  best_kd?: { name: string; kd: number; kills: number; deaths: number } | null
   top_headshots?: { name: string; headshots: number } | null
   best_streak?: { name: string; streak: number } | null
+  multi_kill?: { name: string; count: number } | null
   top_reviver?: { name: string; revives: number } | null
   longest_kill?: {
     name: string
@@ -243,6 +245,20 @@ export interface BattleReportHighlights {
     weapon_name: string
     victim: string
   } | null
+  longest_headshot?: {
+    name: string
+    distance_m: number
+    weapon_name: string
+    victim: string
+  } | null
+  vehicle_ace?: { name: string; kills: number; vehicle_name: string } | null
+  anti_vehicle?: { name: string; kills: number } | null
+  explosives_master?: { name: string; kills: number } | null
+  melee_king?: { name: string; kills: number } | null
+  roadkills?: { name: string; kills: number } | null
+  nemesis?: { killer: string; victim: string; kills: number } | null
+  objective_hero?: { name: string; objectives: number } | null
+  survivor?: { name: string; deaths: number; kills: number } | null
 }
 
 export interface BattleReportPlayer {

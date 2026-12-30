@@ -1005,13 +1005,90 @@ class RankingStore:
 
         highlights = payload.get("highlights", {})
         if isinstance(highlights, dict):
-            lk = highlights.get("longest_kill")
-            if isinstance(lk, dict) and lk.get("weapon_name"):
-                _, norm_lk_name, _ = normalize_weapon(str(lk["weapon_name"]))
-                highlights = {
-                    **highlights,
-                    "longest_kill": {**lk, "weapon_name": norm_lk_name},
-                }
+            highlights = dict(highlights)
+            for dist_key in ("longest_kill", "longest_headshot"):
+                lk = highlights.get(dist_key)
+                if isinstance(lk, dict) and lk.get("weapon_name"):
+                    _, norm_lk_name, _ = normalize_weapon(str(lk["weapon_name"]))
+                    highlights[dist_key] = {**lk, "weapon_name": norm_lk_name}
+
+            # Backfill derivable highlights for legacy reports stored before v1.2
+            players_obj = payload.get("players", {})
+            all_players: list[dict[str, Any]] = []
+            if isinstance(players_obj, dict):
+                for bucket in ("us", "ru", "unassigned"):
+                    items = players_obj.get(bucket)
+                    if isinstance(items, list):
+                        all_players.extend(p for p in items if isinstance(p, dict))
+            if all_players:
+                if "best_kd" not in highlights:
+                    kd_cands = [p for p in all_players if int(p.get("kills", 0) or 0) >= 3]
+                    if kd_cands:
+                        bk = max(
+                            kd_cands,
+                            key=lambda x: (
+                                int(x.get("kills", 0) or 0) / max(1, int(x.get("deaths", 0) or 0)),
+                                int(x.get("kills", 0) or 0),
+                                int(x.get("score", 0) or 0),
+                            ),
+                        )
+                        k_val = int(bk.get("kills", 0) or 0)
+                        d_val = int(bk.get("deaths", 0) or 0)
+                        highlights["best_kd"] = {
+                            "name": str(bk.get("name") or ""),
+                            "kd": round(k_val / max(1, d_val), 2),
+                            "kills": k_val,
+                            "deaths": d_val,
+                        }
+                if "survivor" not in highlights:
+                    surv_cands = [p for p in all_players if int(p.get("kills", 0) or 0) >= 5]
+                    if surv_cands and (
+                        len(all_players) >= 2
+                        or min(int(p.get("deaths", 0) or 0) for p in surv_cands) <= 3
+                    ):
+                        sv = min(
+                            surv_cands,
+                            key=lambda x: (
+                                int(x.get("deaths", 0) or 0),
+                                -int(x.get("kills", 0) or 0),
+                                -int(x.get("score", 0) or 0),
+                            ),
+                        )
+                        highlights["survivor"] = {
+                            "name": str(sv.get("name") or ""),
+                            "deaths": int(sv.get("deaths", 0) or 0),
+                            "kills": int(sv.get("kills", 0) or 0),
+                        }
+                if "anti_vehicle" not in highlights:
+                    av = max(
+                        all_players,
+                        key=lambda x: (int(x.get("vehicle_victim_kills", 0) or 0), int(x.get("score", 0) or 0)),
+                    )
+                    if int(av.get("vehicle_victim_kills", 0) or 0) > 0:
+                        highlights["anti_vehicle"] = {
+                            "name": str(av.get("name") or ""),
+                            "kills": int(av["vehicle_victim_kills"]),
+                        }
+                if "roadkills" not in highlights:
+                    rk = max(
+                        all_players,
+                        key=lambda x: (int(x.get("roadkills", 0) or 0), int(x.get("score", 0) or 0)),
+                    )
+                    if int(rk.get("roadkills", 0) or 0) > 0:
+                        highlights["roadkills"] = {
+                            "name": str(rk.get("name") or ""),
+                            "kills": int(rk["roadkills"]),
+                        }
+                if "melee_king" not in highlights:
+                    mk = max(
+                        all_players,
+                        key=lambda x: (int(x.get("melee_kills", 0) or 0), int(x.get("score", 0) or 0)),
+                    )
+                    if int(mk.get("melee_kills", 0) or 0) > 0:
+                        highlights["melee_king"] = {
+                            "name": str(mk.get("name") or ""),
+                            "kills": int(mk["melee_kills"]),
+                        }
 
         raw_top_weapons = payload.get("top_weapons", [])
         merged_top: dict[str, dict[str, Any]] = {}

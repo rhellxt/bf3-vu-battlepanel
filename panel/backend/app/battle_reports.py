@@ -68,6 +68,7 @@ def build_and_save_battle_report(
     bot_count: int = 0,
     round_kill_stats: dict[str, dict[str, Any]] | None = None,
     round_weapons: dict[str, dict[str, Any]] | None = None,
+    round_rivalries: list[dict[str, Any]] | None = None,
     vu_telemetry: dict[str, dict[str, Any]] | None = None,
     dedupe_window_seconds: int = 90,
 ) -> int | None:
@@ -87,6 +88,7 @@ def build_and_save_battle_report(
 
     enriched: list[dict[str, Any]] = []
     longest_kill_best: dict[str, Any] | None = None
+    longest_hs_best: dict[str, Any] | None = None
     round_vehicle_totals: dict[str, dict[str, Any]] = {}
     per_player_vehicles: list[tuple[str, dict[str, dict[str, int]]]] = []
 
@@ -99,6 +101,9 @@ def build_and_save_battle_report(
         vt = vu_map.get(key) or {}
 
         raw_vehicles = vt.get("vehicles")
+        player_vehicle_kills = 0
+        player_top_vehicle_name = ""
+        player_top_vehicle_kills = 0
         if isinstance(raw_vehicles, dict) and raw_vehicles:
             player_v_map: dict[str, dict[str, int]] = {}
             for raw_v_code, raw_v_stat in raw_vehicles.items():
@@ -123,6 +128,10 @@ def build_and_save_battle_report(
                 vid, vname, vcat = normalize_weapon(raw_v_code)
                 if vcat == "Other":
                     vcat = "Vehicle"
+                player_vehicle_kills += vk
+                if vk > player_top_vehicle_kills:
+                    player_top_vehicle_kills = vk
+                    player_top_vehicle_name = vname
                 bucket = round_vehicle_totals.setdefault(
                     vid,
                     {
@@ -161,6 +170,23 @@ def build_and_save_battle_report(
                     "victim": str(vt.get("longest_kill_victim") or ""),
                 }
 
+        longest_hs_m = max(0, int(vt.get("longest_hs_m", 0) or 0))
+        if longest_hs_m > 0:
+            raw_hs_wpn = str(vt.get("longest_hs_weapon") or "")
+            _, hs_wpn_name, _ = normalize_weapon(raw_hs_wpn) if raw_hs_wpn else ("", "", "")
+            if longest_hs_best is None or longest_hs_m > longest_hs_best["distance_m"]:
+                longest_hs_best = {
+                    "name": name,
+                    "distance_m": longest_hs_m,
+                    "weapon_name": hs_wpn_name or raw_hs_wpn,
+                    "victim": str(vt.get("longest_hs_victim") or ""),
+                }
+
+        best_multikill = max(
+            int(ks.get("best_multikill", 0) or 0),
+            max(0, int(vt.get("best_multikill", 0) or 0)),
+        )
+
         enriched.append(
             {
                 "name": name,
@@ -174,10 +200,16 @@ def build_and_save_battle_report(
                 "headshots": int(ks.get("headshots", 0)),
                 "best_streak": int(ks.get("best_streak", 0)),
                 "melee_kills": int(ks.get("melee_kills", 0)),
+                "explosive_kills": int(ks.get("explosive_kills", 0)),
+                "best_multikill": best_multikill,
                 "revives": max(0, int(vt.get("revives", 0) or 0)),
                 "roadkills": max(0, int(vt.get("roadkills", 0) or 0)),
                 "longest_kill_m": longest_m,
+                "longest_hs_m": longest_hs_m,
                 "vehicle_victim_kills": max(0, int(vt.get("vehicle_victim_kills", 0) or 0)),
+                "vehicle_kills": player_vehicle_kills,
+                "top_vehicle_name": player_top_vehicle_name,
+                "objectives": max(0, int(vt.get("objectives", 0) or 0)),
                 "kit": str(vt.get("kit") or ""),
             }
         )
@@ -239,6 +271,43 @@ def build_and_save_battle_report(
     top_hs_player = max(enriched, key=lambda x: (x["headshots"], x["kills"]))
     best_streak_player = max(enriched, key=lambda x: (x["best_streak"], x["kills"]))
     top_reviver_player = max(enriched, key=lambda x: (x["revives"], x["score"]))
+    top_multikill_player = max(enriched, key=lambda x: (x["best_multikill"], x["kills"]))
+    top_vehicle_ace = max(enriched, key=lambda x: (x["vehicle_kills"], x["score"]))
+    top_anti_vehicle = max(enriched, key=lambda x: (x["vehicle_victim_kills"], x["score"]))
+    top_explosives = max(enriched, key=lambda x: (x["explosive_kills"], x["score"]))
+    top_melee = max(enriched, key=lambda x: (x["melee_kills"], x["score"]))
+    top_roadkills = max(enriched, key=lambda x: (x["roadkills"], x["score"]))
+    top_objectives = max(enriched, key=lambda x: (x["objectives"], x["score"]))
+
+    kd_candidates = [p for p in enriched if p["kills"] >= 3]
+    best_kd_player = (
+        max(
+            kd_candidates,
+            key=lambda x: (x["kills"] / max(1, x["deaths"]), x["kills"], x["score"]),
+        )
+        if kd_candidates
+        else None
+    )
+
+    survivor_candidates = [p for p in enriched if p["kills"] >= 5]
+    survivor_player = (
+        min(
+            survivor_candidates,
+            key=lambda x: (x["deaths"], -x["kills"], -x["score"]),
+        )
+        if survivor_candidates and (len(enriched) >= 2 or min(p["deaths"] for p in survivor_candidates) <= 3)
+        else None
+    )
+
+    nemesis_best: dict[str, Any] | None = None
+    if round_rivalries:
+        best_rv = max(round_rivalries, key=lambda r: int(r.get("kills", 0) or 0))
+        if int(best_rv.get("kills", 0) or 0) >= 2:
+            nemesis_best = {
+                "killer": str(best_rv.get("killer") or ""),
+                "victim": str(best_rv.get("victim") or ""),
+                "kills": int(best_rv["kills"]),
+            }
 
     highlights: dict[str, Any] = {
         "mvp": {
@@ -258,6 +327,16 @@ def build_and_save_battle_report(
             if top_killer_player["kills"] > 0
             else None
         ),
+        "best_kd": (
+            {
+                "name": best_kd_player["name"],
+                "kd": round(best_kd_player["kills"] / max(1, best_kd_player["deaths"]), 2),
+                "kills": best_kd_player["kills"],
+                "deaths": best_kd_player["deaths"],
+            }
+            if best_kd_player is not None
+            else None
+        ),
         "top_headshots": (
             {
                 "name": top_hs_player["name"],
@@ -274,6 +353,14 @@ def build_and_save_battle_report(
             if best_streak_player["best_streak"] >= 2
             else None
         ),
+        "multi_kill": (
+            {
+                "name": top_multikill_player["name"],
+                "count": top_multikill_player["best_multikill"],
+            }
+            if top_multikill_player["best_multikill"] >= 2
+            else None
+        ),
         "top_reviver": (
             {
                 "name": top_reviver_player["name"],
@@ -283,6 +370,66 @@ def build_and_save_battle_report(
             else None
         ),
         "longest_kill": longest_kill_best,
+        "longest_headshot": longest_hs_best,
+        "vehicle_ace": (
+            {
+                "name": top_vehicle_ace["name"],
+                "kills": top_vehicle_ace["vehicle_kills"],
+                "vehicle_name": top_vehicle_ace["top_vehicle_name"],
+            }
+            if top_vehicle_ace["vehicle_kills"] > 0
+            else None
+        ),
+        "anti_vehicle": (
+            {
+                "name": top_anti_vehicle["name"],
+                "kills": top_anti_vehicle["vehicle_victim_kills"],
+            }
+            if top_anti_vehicle["vehicle_victim_kills"] > 0
+            else None
+        ),
+        "explosives_master": (
+            {
+                "name": top_explosives["name"],
+                "kills": top_explosives["explosive_kills"],
+            }
+            if top_explosives["explosive_kills"] > 0
+            else None
+        ),
+        "melee_king": (
+            {
+                "name": top_melee["name"],
+                "kills": top_melee["melee_kills"],
+            }
+            if top_melee["melee_kills"] > 0
+            else None
+        ),
+        "roadkills": (
+            {
+                "name": top_roadkills["name"],
+                "kills": top_roadkills["roadkills"],
+            }
+            if top_roadkills["roadkills"] > 0
+            else None
+        ),
+        "nemesis": nemesis_best,
+        "objective_hero": (
+            {
+                "name": top_objectives["name"],
+                "objectives": top_objectives["objectives"],
+            }
+            if top_objectives["objectives"] > 0
+            else None
+        ),
+        "survivor": (
+            {
+                "name": survivor_player["name"],
+                "deaths": survivor_player["deaths"],
+                "kills": survivor_player["kills"],
+            }
+            if survivor_player is not None
+            else None
+        ),
     }
 
     # Merge RCON round weapons with individualized VU vehicle telemetry

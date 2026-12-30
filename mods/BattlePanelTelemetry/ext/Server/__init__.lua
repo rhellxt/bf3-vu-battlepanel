@@ -1,12 +1,15 @@
 -- BattlePanelTelemetry: lightweight server-side VU telemetry bridge for BF3 VU BattlePanel.
 -- Exposes `bp.roundStats [last|current]` over Frostbite RCON with zero HTTP/client overhead.
 
-local MOD_VERSION = "1.1.0"
+local MOD_VERSION = "1.2.0"
 
 local currentRound = {}
 local lastRound = nil
 local roundOverCaptured = false
 local vehicleNameCache = {}
+local multikillState = {}
+local roundElapsed = 0.0
+local MULTIKILL_WINDOW_SEC = 5.0
 
 local function getOrCreatePlayer(tbl, name)
 	if name == nil or name == "" then
@@ -20,6 +23,11 @@ local function getOrCreatePlayer(tbl, name)
 			longest_kill_m = 0,
 			longest_kill_weapon = "",
 			longest_kill_victim = "",
+			longest_hs_m = 0,
+			longest_hs_weapon = "",
+			longest_hs_victim = "",
+			best_multikill = 0,
+			objectives = 0,
 			vehicle_victim_kills = 0,
 			kit = "",
 			vehicles = {},
@@ -154,8 +162,14 @@ local function resetForNewRound()
 		lastRound = currentRound
 	end
 	currentRound = {}
+	multikillState = {}
+	roundElapsed = 0.0
 	roundOverCaptured = false
 end
+
+Events:Subscribe("Engine:Update", function(delta)
+	roundElapsed = roundElapsed + delta
+end)
 
 Events:Subscribe("Level:Loaded", function()
 	pcall(resetForNewRound)
@@ -247,6 +261,19 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 			attributedWeapon = killerVehicle
 		end
 
+		-- Track rapid multi-kills within MULTIKILL_WINDOW_SEC
+		local mk = multikillState[inflictor.name]
+		if mk == nil or (roundElapsed - mk.last_time) > MULTIKILL_WINDOW_SEC then
+			mk = { count = 1, last_time = roundElapsed }
+			multikillState[inflictor.name] = mk
+		else
+			mk.count = mk.count + 1
+			mk.last_time = roundElapsed
+		end
+		if mk.count > entry.best_multikill then
+			entry.best_multikill = mk.count
+		end
+
 		-- Compute kill distance in meters when killer and victim positions are available
 		local killerPos = getEntityPosition(inflictor)
 		local victimPos = position or getEntityPosition(player)
@@ -258,7 +285,37 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 				entry.longest_kill_weapon = attributedWeapon
 				entry.longest_kill_victim = tostring(victimName)
 			end
+			if isHeadShot == true and dist > entry.longest_hs_m and dist < 5000 then
+				entry.longest_hs_m = dist
+				entry.longest_hs_weapon = attributedWeapon
+				entry.longest_hs_victim = tostring(victimName)
+			end
 		end
+	end)
+end)
+
+-- Track objective / flag capture score events when supported by the VU runtime
+pcall(function()
+	Events:Subscribe("ScoringSystem:StatEvent", function(player, statType)
+		pcall(function()
+			if player == nil or player.name == nil or player.name == "" then
+				return
+			end
+			local s = string.lower(tostring(statType or ""))
+			if
+				string.find(s, "capture", 1, true)
+				or string.find(s, "flag", 1, true)
+				or string.find(s, "mcom", 1, true)
+				or string.find(s, "arm", 1, true)
+				or string.find(s, "disarm", 1, true)
+				or string.find(s, "objective", 1, true)
+			then
+				local entry = getOrCreatePlayer(currentRound, player.name)
+				if entry ~= nil then
+					entry.objectives = entry.objectives + 1
+				end
+			end
+		end)
 	end)
 end)
 

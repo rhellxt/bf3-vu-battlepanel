@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Expanded Battle Report Awards & Watermark Cards:** Expanded `BattlePanelTelemetry` to v1.2.0
+  (longest headshot distance, 5-second rapid multi-kills, and objective events) and added 11 new
+  Battle Report highlight awards (`best_kd`, `longest_headshot`, `multi_kill`, `vehicle_ace`,
+  `anti_vehicle`, `explosives_master`, `melee_king`, `roadkills`, `nemesis`, `objective_hero`, and
+  `survivor`) with automatic legacy-report backfill on read. Redesigned all highlight cards in
+  `BattleReportModal` with large background watermark icons, larger clickable player names, and
+  accent gradients.
 - **Scheduled In-Game Auto-Messages & VU-MapVote Integration:** Added a configurable rotating
   announcement scheduler (`GET/PUT /api/admin/auto-messages`, `POST /api/admin/auto-messages/test`)
   in `ServerCollector` supporting `admin.say` and `admin.yell`, interval in minutes, and minimum
