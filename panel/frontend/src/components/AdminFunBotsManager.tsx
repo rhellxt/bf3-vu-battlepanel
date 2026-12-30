@@ -21,13 +21,21 @@ interface AdminFunBotsManagerProps {
 }
 
 const DIFFICULTY_PRESETS: {
-  id: 'easy' | 'medium' | 'hard' | 'insane'
+  id: 'very_easy' | 'easy' | 'medium' | 'hard' | 'insane'
   enTitle: string
   ptTitle: string
   enDesc: string
   ptDesc: string
   accent: string
 }[] = [
+  {
+    id: 'very_easy',
+    enTitle: 'Very Easy',
+    ptTitle: 'Very Easy',
+    enDesc: 'Wide aim (18 mrad), 1.0s reaction, 60 HP, 50% bot damage.',
+    ptDesc: 'Mira bem aberta (18 mrad), reação 1.0s, 60 HP, 50% dano.',
+    accent: 'border-teal-500/40 bg-teal-500/10 text-teal-200',
+  },
   {
     id: 'easy',
     enTitle: 'Easy',
@@ -132,7 +140,7 @@ export function AdminFunBotsManager({
     void loadConfig()
   }, [loadConfig])
 
-  const handlePreset = async (presetId: 'easy' | 'medium' | 'hard' | 'insane') => {
+  const handlePreset = async (presetId: 'very_easy' | 'easy' | 'medium' | 'hard' | 'insane') => {
     setBusy(true)
     try {
       await api.applyFunBotsPreset(presetId, autoSave)
@@ -294,9 +302,9 @@ export function AdminFunBotsManager({
           <Sparkles className="h-3.5 w-3.5 text-[#f26b1d]" />
           {pt ? 'PRESETS DE DIFICULDADE (1 CLIQUE)' : '1-CLICK DIFFICULTY PRESETS'}
         </div>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           {DIFFICULTY_PRESETS.map((p) => {
-            const isCurrent = difficultyLabel.toLowerCase() === p.id
+            const isCurrent = difficultyLabel.toLowerCase().replace(/\s+/g, '_') === p.id
             return (
               <button
                 key={p.id}

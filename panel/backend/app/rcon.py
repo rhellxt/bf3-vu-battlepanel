@@ -509,4 +509,6 @@ def derive_bot_difficulty_label(aim_error_str: str | None) -> str:
         return "Hard"
     if err <= 8.0:
         return "Medium"
-    return "Easy"
+    if err < 16.0:
+        return "Easy"
+    return "Very Easy"

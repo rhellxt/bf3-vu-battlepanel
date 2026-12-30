@@ -510,6 +510,7 @@ def test_funbots_var_parsing_and_difficulty_label() -> None:
 
     assert parse_funbots_var(["OK", "value of var BotAimError is 10.0"]) == "10.0"
     assert parse_funbots_var(["UnknownCommand"]) is None
+    assert derive_bot_difficulty_label("18.0") == "Very Easy"
     assert derive_bot_difficulty_label("12.0") == "Easy"
     assert derive_bot_difficulty_label("6.0") == "Medium"
     assert derive_bot_difficulty_label("2.5") == "Hard"

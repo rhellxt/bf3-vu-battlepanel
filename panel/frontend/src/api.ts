@@ -107,7 +107,10 @@ export const api = {
         body: JSON.stringify({ vars, save }),
       },
     ),
-  applyFunBotsPreset: (presetId: 'easy' | 'medium' | 'hard' | 'insane', save = true) =>
+  applyFunBotsPreset: (
+    presetId: 'very_easy' | 'easy' | 'medium' | 'hard' | 'insane',
+    save = true,
+  ) =>
     request<{ ok: boolean; preset: string; saved: boolean }>(
       `/api/admin/funbots/preset/${encodeURIComponent(presetId)}`,
       {

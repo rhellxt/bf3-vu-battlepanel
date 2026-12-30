@@ -4,6 +4,9 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Fun-Bots "Very Easy" Hardcore-Friendly Preset:** Added a 1-click **Very Easy** difficulty preset
+  (`BotAimError=18.0`, `ReactionTime=1.0s`, `BotMaxHealth=60.0`, `DamageFactor=0.5`, weak recoil
+  control, no head-aim) and corresponding `Very Easy` tier detection in `derive_bot_difficulty_label`.
 - **VU Server Browser Banner Uploader (`vu.ServerBanner`):** Added a Superadmin banner uploader in
   **Admin → Branding & Text** that accepts any image (PNG/JPG/WebP), auto-crops and converts it in
   the browser to VU's official **1378×162 px JPEG** spec, hosts it publicly at
