@@ -23,6 +23,8 @@ directly from the web UI.
 | **`VU-Loading`** *(V10)* | [kaloczikvn/VU-Loading](https://github.com/kaloczikvn/VU-Loading) | Live **Admin → VU-LOADING** manager for `vars.serverDescription`, loading screen rules, and custom per-map 4K artwork (default CDN preview, image upload, or custom URLs) with live RCON apply + `config.lua` persistence | Yes — [`mods/patches/vu-loading/`](../mods/patches/vu-loading/ext/Server/__init__.lua) |
 | **`BetterIngameAdmin`** | Community VU mod (`BetterIngameAdmin`) | Optional **Fullscreen (Big Yell)** option in the admin messaging bar via `bia.bigYell` | Yes — [`mods/patches/better-ingame-admin/`](../mods/patches/better-ingame-admin/bigyell-rcon-snippet.lua) |
 | **`gameAdmin`** | Community VU mod (`gameAdmin`) | In-game admin permissions (`permissions.add` / `gameAdmin.*`) alongside BattlePanel | No patch needed |
+| **`VEManager` + `BetterBF3VisualMod`** | [VU Forums #3804](https://community.veniceunleashed.net/t/better-bf3-visual-mod-better-looking-maps/3804) / [BF3RM/VEManager](https://github.com/BF3RM/VEManager) | Custom per-map Visual Environment presets (`HasWebUI: false`); auto-listed in BattlePanel status & Admin Mods tab (requires `vu.ColorCorrectionEnabled false`) | No patch needed |
+| **`VU-More-Gore`** | [lywit/VU-More-Gore](https://github.com/lywit/VU-More-Gore) | Enhanced blood effects, blood pools, and dismemberment (`HasWebUI: false`); auto-listed in BattlePanel status & Admin Mods tab | No patch needed |
 
 ---
 
@@ -58,11 +60,11 @@ stock Frostbite 2 RCON and returns JSON via `bp.roundStats [last|current]`.
 3. Restart the BF3 VU server.
 4. Verify in server logs:
    ```text
-   [VeniceEXT][battlepaneltelemetry] [BattlePanelTelemetry] v1.2.0 loaded (RCON command: bp.roundStats)
+   [VeniceEXT][battlepaneltelemetry] [BattlePanelTelemetry] v1.3.0 loaded (RCON command: bp.roundStats)
    ```
 
-BattlePanel automatically detects `bp.roundStats` at round end and enriches saved Battle Reports
-and player vehicle/weapon stats.
+BattlePanel automatically detects `bp.roundStats` at round end and enriches saved Battle Reports,
+PvP-only Server Records (`pvp_*` human-vs-human telemetry), and player vehicle/weapon stats.
 
 ---
 
@@ -110,6 +112,11 @@ and player vehicle/weapon stats.
      - Removes the `F1` keybind (prevents conflicts with vehicle seat 1 selection), hides the
        `"Press F1 to open"` banner, shows the vote menu only at end-of-round, and injects a
        clickable **`X CLOSE`** button inside the menu footer.
+     - Keeps the WebUI mounted (hidden via CSS instead of toggling `WebUI:Hide()`/`WebUI:Show()`
+       during `Server:RoundOver`), staggers `fb://` map thumbnail preloading during the 4s delay,
+       avoids reassigning unchanged `background-image` styles on vote updates, and broadcasts only
+       the enabled candidate maps (`mapvote.limit`) instead of the entire rotation to prevent
+       end-of-round client stutter/disconnects.
      - Resets voting state cleanly on `Level:Destroy`.
 3. Add `vu-mapvote` to `Admin/ModList.txt`.
 4. *(Optional)* Add defaults to `Admin/Startup.txt` (BattlePanel can also change these live):
@@ -138,11 +145,14 @@ and player vehicle/weapon stats.
 1. Download `VU-Loading` (V10) from
    [kaloczikvn/VU-Loading](https://github.com/kaloczikvn/VU-Loading) into
    `Admin/Mods/VU-Loading/`.
-2. **Apply the BattlePanel RCON bridge patch** by replacing
-   `Admin/Mods/VU-Loading/ext/Server/__init__.lua` with
-   [`mods/patches/vu-loading/ext/Server/__init__.lua`](../mods/patches/vu-loading/ext/Server/__init__.lua).
+2. **Apply the BattlePanel RCON bridge & hold-delay patches** by replacing:
+   - `Admin/Mods/VU-Loading/ext/Server/__init__.lua` with
+     [`mods/patches/vu-loading/ext/Server/__init__.lua`](../mods/patches/vu-loading/ext/Server/__init__.lua)
+   - `Admin/Mods/VU-Loading/ext/Client/__init__.lua` with
+     [`mods/patches/vu-loading/ext/Client/__init__.lua`](../mods/patches/vu-loading/ext/Client/__init__.lua)
    - Registers `vuloading.getConfig` and `vuloading.setConfig <json>` so BattlePanel can update
-     loading screen rules and per-map images live without restarting the BF3 server.
+     loading screen rules, per-map images, and optional post-load hold delay (`HOLD_SECONDS`,
+     `0`–`30s`) live without restarting the BF3 server.
 3. Add `VU-Loading` to `Admin/ModList.txt` and restart the BF3 VU server.
 4. **Enable disk persistence in BattlePanel (recommended):** Mount your BF3 `Admin/` directory into
    the `bf3-panel` container (e.g. `- /path/to/vu/instance/Admin:/bf3-admin`) and set
@@ -181,3 +191,39 @@ BattlePanel's admin messaging bar.
 Standard VU in-game admin permission mod. No patch is required — add `gameAdmin` to
 `Admin/ModList.txt` and list it in `SERVER_MODS` in `panel/.env` if you want it displayed in the
 public **Guide / Rules** tab.
+
+---
+
+## 7. `VEManager` + `BetterBF3VisualMod`
+
+Custom Visual Environment presets for all 29 BF3 maps removing vanilla blue tinting, plus modular
+client tweaks (`FlashlightSettings.lua`, `ReduceBlueHUDSettings.lua`,
+`MenuAndOutOfBoundsEffectSettings.lua`, `RemoveBlueFxFromMaps.lua`).
+
+### Install
+
+1. Download `BetterBF3VisualMod & VEManager.zip` from
+   [VU Community Forums #3804](https://community.veniceunleashed.net/t/better-bf3-visual-mod-better-looking-maps/3804).
+2. Extract both `VEManager/` and `BetterBF3VisualMod/` into `Admin/Mods/`.
+3. Add `VEManager` and `BetterBF3VisualMod` (in that order) to `Admin/ModList.txt`.
+4. Set `vu.ColorCorrectionEnabled false` in `Admin/Startup.txt` (required so DICE's default color
+   grading does not override the custom presets).
+5. Restart the BF3 VU server. BattlePanel auto-detects both mods via `modList.ListRunning` and
+   allows toggling them in **Admin → Mods**.
+
+---
+
+## 8. `VU-More-Gore`
+
+Adds enhanced blood splatter effects, scaled blood pools, dismemberment, and configurable
+corpse/wreck/tree decay timers (`HasWebUI: false`).
+
+### Install
+
+1. Download `VU-More-Gore.zip` from
+   [lywit/VU-More-Gore releases](https://github.com/lywit/VU-More-Gore/releases) into
+   `Admin/Mods/VU-More-Gore/`.
+2. Add `VU-More-Gore` to `Admin/ModList.txt` and restart the BF3 VU server.
+3. *(Optional)* Customize parameters in `Admin/Mods/VU-More-Gore/ext/shared/config.lua`.
+4. **Note when using `fun-bots`:** By default, `fun-bots` despawns bot corpses after `0.5s`. To
+   keep bot corpses and blood pools visible longer, raise `AdditionalBotSpawnDelay` in `fun-bots`.

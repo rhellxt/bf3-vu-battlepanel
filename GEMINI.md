@@ -65,6 +65,11 @@ Core goals:
    hanging or crashing.
 6. **Verify live infrastructure changes safely.** Never restart or alter the running BF3 container
    during an active match without checking player count or getting developer approval.
+7. **Keep the Superadmin stats reset button complete.** Whenever a new statistics, telemetry,
+   activity, ranking, or records SQLite table (or in-memory runtime tracker) is added to the panel,
+   update `RankingStore.reset_stats(scope="all")` (including `sqlite_sequence` when autoincrement
+   IDs should restart at `#1`) and `RconEventListener.reset_runtime_tracking()` — while preserving
+   `admin_users`, `panel_settings`, `maplist_presets`, `admin_audit`, and `player_countries`.
 
 ## Working rules
 

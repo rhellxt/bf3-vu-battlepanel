@@ -4,6 +4,74 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Pelican `SERVER_NAME` Startup Sync (`main.py`, `AdminSettingsPanel.tsx`):** Extended
+  `PUT /api/admin/panel-settings` so changing `vars.serverName` also syncs the `SERVER_NAME`
+  startup variable via Pelican's Client API (`PUT /api/client/servers/{id}/startup/variable`) when
+  `PELICAN_URL`, `PELICAN_API_KEY`, and `PELICAN_SERVER_ID` are configured, keeping server name
+  changes persistent across Pelican container restarts.
+- **Versioned VU Server Banner URLs (`main.py`, `AdminSettingsPanel.tsx`):** Added auto-incrementing
+  banner URL versioning (`server-banner2.jpg`, `server-banner3.jpg`, … via `server_banner_version`
+  in `panel_settings` and `/server-banner{version}.jpg` route) so every new banner upload busts the
+  Venice Unleashed client image cache automatically while keeping `/server-banner.jpg` compatible.
+- **Most Played Game Modes in Activity Card (`db.py`, `ActivityChartCard.tsx`):** Added
+  `top_modes` aggregation to `GET /api/activity` and a **Modos Mais Jogados / Most Played Modes**
+  column next to **Most Played Maps** in the Dashboard activity panel.
+- **Full Stats Reset Completeness (`db.py`, `test_reports.py`, `GEMINI.md`):** Updated Superadmin
+  `reset_stats(scope="all")` to also clear `server_activity` (24h/7d activity chart & most-played
+  maps) and reset SQLite `AUTOINCREMENT` sequences (`battle_reports`, `player_dogtags`,
+  `server_activity`) so new Battle Reports restart at `#1`, and documented the reset-compatibility
+  invariant in `GEMINI.md` for all future features.
+- **PvP-Only Records Filtering & Auto-Restart on Idle Round (`BattlePanelTelemetry` v1.3.0,
+  `event_listener.py`, `battle_reports.py`, `collector.py`, `db.py`, `RecordsView.tsx`):** Added
+  dedicated human-vs-human (`pvp_*`) telemetry tracking across `BattlePanelTelemetry` v1.3.0,
+  `RconEventListener`, and saved Battle Reports; defaulted **Recordes / Records** to **PvP Only**
+  (excluding bot kills, single-human vs bots rounds, and >2h idle rounds, with an optional
+  *Overall* toggle); and added automatic `mapList.restartRound` in `ServerCollector` when the first
+  human joins a server that has been idle for ≥90s so round duration timers start cleanly at 00:00.
+- **Server Records Tab (`db.py`, `main.py`, `RecordsView.tsx`, `/records`):** Added a dedicated
+  **Recordes / Records** navigation tab next to Battle Reports (`GET /api/records?month=YYYY-MM`)
+  computing all-time and monthly server records retroactively across persisted Battle Reports
+  (longest kill, longest headshot, multi-kill, killstreak, most headshots, dogtag hunter, match
+  nemesis, highest score, most kills, best K/D, vehicle ace, anti-vehicle, explosives, roadkills,
+  revives, longest match, closest finish, and all-time rivalry) with watermark highlight cards,
+  Top 3 podiums, date/time, map/mode context, player dossier links, and direct `#ID` links to each
+  Battle Report.
+- **Complete Vehicle & Stationary Weapon Technical Datasheets (`weaponSpecs.ts`,
+  `ArsenalView.tsx`):** Added full bilingual technical datasheets (manufacturer, primary role,
+  armament, crew, top speed, engine/powerplant, weight, and tactical summary) for all 46 BF3
+  vehicles and stationary weapons — eliminating the generic fallback on vehicles such as `M1114
+  HMMWV`, `GAZ-3937 Vodnik`, `Growler ITV`, `M1128 Stryker`, `M142 HIMARS`, `M220 TOW`, and
+  `Centurion C-RAM` — and upgraded the Arsenal hover card and detail modal to display all new
+  specifications.
+- **HD Arsenal Renders (512×308) & Weapon Alias Fixes (`weapons_catalog.py`, `weaponImages.ts`,
+  `public/weapons/`):** Upgraded 126 local Battlelog weapon & vehicle PNG renders from `147×88` to
+  `512×308` (~12× more pixels) and added missing Frostbite/DICE aliases (`Siaga20k` → `Saiga20K` /
+  `SAIGA 12K`, `AN-94 Abakan` → `AN94`) so existing SQLite weapon rows auto-normalize and display
+  their artwork and category properly.
+- **Monthly Ranking Duplicate Fix (`collector.py`, `db.py`, `test_collector.py`):** Standardized
+  `monthly_stats.player_key` to `lower(player_name)` (matching all other player tables and
+  `record_kill_event`) instead of mixing EA GUIDs from `admin.listPlayers` with legacy name keys,
+  and added an idempotent startup migration (`_migrate_monthly_player_keys`) that merges existing
+  duplicate rows without losing stats.
+- **VU-MapVote End-of-Round Stutter Fix (`mods/patches/vu-mapvote/`):** Kept the `vu-mapvote`
+  WebUI mounted (hidden via CSS instead of toggling `WebUI:Hide()`/`WebUI:Show()` on
+  `Server:RoundOver`), staggered `fb://` map thumbnail preloading during the 4s open delay, avoided
+  reassigning unchanged `background-image` styles on vote updates, and filtered server
+  `VotemapStart`/`VotemapStatus` broadcasts to only enabled candidate maps.
+- **VU-Loading Configurable Hold Delay (`mods/patches/vu-loading/`, `vu_loading.py`, `main.py`,
+  `AdminVuLoadingManager.tsx`):** Added an optional post-load hold delay (`HOLD_SECONDS`, `0`–`30s`,
+  configured to `5s` on the server) to the `VU-Loading` client/server patch, `config.lua`
+  parser/writer, RCON bridge (`vuloading.getConfig` / `vuloading.setConfig`), and **Admin →
+  VU-LOADING** UI so players have time to view 4K map artwork and read server rules on fast SSDs.
+- **Fun-Bots Respawn Delay in Admin UI (`main.py`, `AdminFunBotsManager.tsx`):** Added
+  `AdditionalBotSpawnDelay` (`funbots.config.AdditionalBotSpawnDelay`) to the Superadmin
+  **Admin → Fun-Bots** fine-tuning form so admins can tune bot corpse/respawn duration live
+  (useful alongside `VU-More-Gore`).
+- **Server Mods (`VEManager`, `BetterBF3VisualMod`, `VU-More-Gore`):** Installed `VEManager`
+  v0.2.7, `BetterBF3VisualMod` v1.0 (with `vu.ColorCorrectionEnabled false` in `Startup.txt`), and
+  `VU-More-Gore` v1.4.0 on the dedicated server, verified live auto-detection in BattlePanel via
+  `modList.ListRunning`, and documented installation and `fun-bots` corpse-delay notes in
+  `docs/server-config.md` and `docs/mods-integration.md`.
 - **VU Version Fallback Cleanup (`README.md`, `.env.example`, `config.py`, `Header.tsx`):**
   Replaced the fictitious `VU 1.0.0` default with neutral `VU` and clarified in the docs that
   `SERVER_VU_VERSION` is only an offline fallback since the live VU build (e.g. `VU #21102`) is

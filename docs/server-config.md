@@ -94,6 +94,14 @@ Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `C
    applies the leading map immediately on every vote, resets vote state on `Level:Destroy`, and
    reduces `voteTime` from `52s` to `28s` so votes finalize before BF3's ~37s end-of-round
    transition.
+7. **`VEManager`** *(v0.2.7, `BF3RM/VEManager`)* — Visual Environment manager backend required to
+   load custom map lighting/color presets (dependency of `BetterBF3VisualMod`).
+8. **`BetterBF3VisualMod`** *(v1.0, VU Community Forums)* — Custom Visual Environment presets for
+   all 29 BF3 maps removing the heavy vanilla blue tint, plus optional client tweaks (flashlights,
+   blue HUD reduction, out-of-bounds filter). Requires `VEManager` and
+   `vu.ColorCorrectionEnabled false` in `Startup.txt`.
+9. **`VU-More-Gore`** *(v1.4.0, `lywit/VU-More-Gore`)* — Enhanced blood splatters, blood pools,
+   dismemberment, and corpse/wreck decay timers configurable via `ext/shared/config.lua`.
 
 ## Frostbite 2 RCON protocol overview
 

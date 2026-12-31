@@ -32,15 +32,25 @@ external database dependencies.
   - **Live Kill Feed & In-Game Chat:** Real-time kill feed (weapon, headshot badge, clickable
     players) and in-game chat stream (`ALL` / `US` / `RU` / `SQUAD`) powered by the persistent
     Frostbite RCON event listener.
+  - **Server Arsenal & Real-World Technical Datasheets:** Global weapon & vehicle leaderboard
+    (`Overall` / `PvP Only`) with local **512×308** Battlelog transparent renders, real-world
+    military datasheets (manufacturer, role, caliber/armament, crew, top speed, engine, weight),
+    and Top 10 specialists per item.
+  - **Server Activity (24h/7d):** Live SVG timeline of human vs bot activity alongside **Most Played
+    Maps** and **Most Played Modes** breakdowns.
   - **Automatic Battle Reports (Match History):** Captures every completed round with human players
     (`server.onRoundOver*`) with map artwork, US vs RU final scoreboards, MVP, Top Killer, Best
     Streak, Headshots, and Top Weapons — plus optional enrichment via the bundled server-side
-    `mods/BattlePanelTelemetry` VU Lua mod (`bp.roundStats`) for Revives, Longest Kill (m),
-    Roadkills, and Player Kits.
+    `mods/BattlePanelTelemetry` v1.3.0 VU Lua mod (`bp.roundStats`) for Revives, Longest Kill &
+    Headshot distance (m), Multi-Kills, Roadkills, Individualized Vehicles, and strict PvP stats.
+  - **Server Records (`/records`):** Dedicated tab showcasing PvP-only (default) or Overall server
+    records (Longest Kill, Longest Headshot, Multi-Kill, Killstreak, Dogtag Hunter, Nemesis,
+    Vehicle Ace, Closest Finish, Longest Match, etc.) with Top 3 podiums, date/time, and direct
+    links to each Battle Report `#ID`.
 - **Role-Based Admin Mode (`superadmin` vs `admin`):**
   - HMAC-signed `HttpOnly` cookie sessions with login rate limiting and PBKDF2-SHA256 password hashing.
   - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell` (plus optional fullscreen **Big Yell** via `BetterIngameAdmin` RCON bridge), player move/kill/kick/ban, `BanList` unban manager, `MapList` rotation editor (add/remove/reorder with BF3 map-mode compatibility filtering and shared admin MapList presets), self-service password change, and audit log.
-  - **`superadmin`:** full access to **Fun-Bots live control** (1-click Easy/Medium/Hard/Insane presets, spawn/kill/kick, `SpawnMode`, `BotWeapon`, `BotKit`, `funbots.saveall`), Branding & Rules editor, 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, and an explicit BF3 Server Restart button (with online-player warning modal).
+  - **`superadmin`:** full access to **Fun-Bots live control** (1-click Very Easy/Easy/Medium/Hard/Insane presets, spawn/kill/kick, `SpawnMode`, `AdditionalBotSpawnDelay`, `BotWeapon`, `BotKit`, `funbots.saveall`), **VU-Loading** manager (4K map artwork, rules, and configurable post-load hold delay), Branding & Rules editor (with live `vars.serverName` sync across RCON, `Startup.txt`, and Pelican Client API `SERVER_NAME`, plus auto-versioned `/server-banner{N}.jpg` VU browser banner uploads), 1-click Gameplay Presets & Special Mode Launchers, live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, complete Stats Reset, and an explicit BF3 Server Restart button.
 
 ## Supported Optional VU Mods
 
