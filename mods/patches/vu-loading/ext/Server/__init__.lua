@@ -20,6 +20,7 @@ function VuLoadingServer:__init()
     self.m_TickRate = nil
     self.m_Rules = (CONFIG and CONFIG.RULES) or {}
     self.m_Maps = (CONFIG and CONFIG.MAPS) or {}
+    self.m_HoldSeconds = math.max(0, math.min(30, tonumber(CONFIG and CONFIG.HOLD_SECONDS) or 0))
 end
 
 function VuLoadingServer:OnExtensionLoaded()
@@ -44,6 +45,7 @@ function VuLoadingServer:RegisterRconCommands()
             local s_Payload = {
                 rules = self.m_Rules or {},
                 maps = self.m_Maps or {},
+                hold_seconds = self.m_HoldSeconds or 0,
             }
             return { 'OK', json.encode(s_Payload) }
         end)
@@ -61,6 +63,9 @@ function VuLoadingServer:RegisterRconCommands()
             end
             if type(s_Parsed.maps) == 'table' then
                 self.m_Maps = s_Parsed.maps
+            end
+            if s_Parsed.hold_seconds ~= nil then
+                self.m_HoldSeconds = math.max(0, math.min(30, tonumber(s_Parsed.hold_seconds) or 0))
             end
             local s_ArgsName = RCON:SendCommand('vars.serverName')
             if s_ArgsName and s_ArgsName[2] ~= nil then
@@ -133,7 +138,8 @@ function VuLoadingServer:SendLoadingInformation(p_Player)
         self.m_ServerDesc,
         self.m_TickRate,
         self.m_Rules,
-        self.m_Maps
+        self.m_Maps,
+        self.m_HoldSeconds
     }
 
     if p_Player ~= nil then

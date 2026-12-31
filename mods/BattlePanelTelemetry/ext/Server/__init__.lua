@@ -1,13 +1,14 @@
 -- BattlePanelTelemetry: lightweight server-side VU telemetry bridge for BF3 VU BattlePanel.
 -- Exposes `bp.roundStats [last|current]` over Frostbite RCON with zero HTTP/client overhead.
 
-local MOD_VERSION = "1.2.0"
+local MOD_VERSION = "1.3.0"
 
 local currentRound = {}
 local lastRound = nil
 local roundOverCaptured = false
 local vehicleNameCache = {}
 local multikillState = {}
+local pvpMultikillState = {}
 local roundElapsed = 0.0
 local MULTIKILL_WINDOW_SEC = 5.0
 
@@ -19,16 +20,26 @@ local function getOrCreatePlayer(tbl, name)
 	if entry == nil then
 		entry = {
 			revives = 0,
+			pvp_revives = 0,
 			roadkills = 0,
+			pvp_roadkills = 0,
 			longest_kill_m = 0,
 			longest_kill_weapon = "",
 			longest_kill_victim = "",
+			pvp_longest_kill_m = 0,
+			pvp_longest_kill_weapon = "",
+			pvp_longest_kill_victim = "",
 			longest_hs_m = 0,
 			longest_hs_weapon = "",
 			longest_hs_victim = "",
+			pvp_longest_hs_m = 0,
+			pvp_longest_hs_weapon = "",
+			pvp_longest_hs_victim = "",
 			best_multikill = 0,
+			pvp_best_multikill = 0,
 			objectives = 0,
 			vehicle_victim_kills = 0,
+			pvp_vehicle_victim_kills = 0,
 			kit = "",
 			vehicles = {},
 		}
@@ -163,6 +174,7 @@ local function resetForNewRound()
 	end
 	currentRound = {}
 	multikillState = {}
+	pvpMultikillState = {}
 	roundElapsed = 0.0
 	roundOverCaptured = false
 end
@@ -208,6 +220,11 @@ Events:Subscribe("Player:ReviveAccepted", function(player, reviver)
 		local entry = getOrCreatePlayer(currentRound, reviver.name)
 		if entry ~= nil then
 			entry.revives = entry.revives + 1
+			local reviverIsBot = (reviver.onlineId == 0)
+			local targetIsBot = (player ~= nil and player.onlineId == 0)
+			if not reviverIsBot and not targetIsBot then
+				entry.pvp_revives = entry.pvp_revives + 1
+			end
 		end
 	end)
 end)
@@ -227,20 +244,29 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 			return
 		end
 
+		local killerIsBot = (inflictor.onlineId == 0)
+		local victimIsBot = (player ~= nil and player.onlineId == 0)
+		local isPvp = (not killerIsBot) and (not victimIsBot)
+
 		if isRoadKill == true then
 			entry.roadkills = entry.roadkills + 1
+			if isPvp then
+				entry.pvp_roadkills = entry.pvp_roadkills + 1
+			end
 		end
 
 		local victimVehicle = getPlayerVehicleName(player)
 		if victimVehicle ~= "" then
 			entry.vehicle_victim_kills = entry.vehicle_victim_kills + 1
+			if isPvp then
+				entry.pvp_vehicle_victim_kills = entry.pvp_vehicle_victim_kills + 1
+			end
 		end
 
 		-- Individualize vehicle kills (Frostbite RCON player.onKill reports "Death"/"RoadKill" for vehicles)
 		local killerVehicle = getPlayerVehicleName(inflictor)
 		local attributedWeapon = tostring(weapon or "")
 		if killerVehicle ~= "" and (isRoadKill == true or isGenericVehicleWeapon(weapon)) then
-			local victimIsBot = (player ~= nil and player.onlineId == 0)
 			local vStat = entry.vehicles[killerVehicle]
 			if vStat == nil then
 				vStat = { kills = 0, pvp_kills = 0, bot_kills = 0, headshots = 0, pvp_headshots = 0 }
@@ -261,7 +287,7 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 			attributedWeapon = killerVehicle
 		end
 
-		-- Track rapid multi-kills within MULTIKILL_WINDOW_SEC
+		-- Track rapid multi-kills within MULTIKILL_WINDOW_SEC (overall & PvP-only)
 		local mk = multikillState[inflictor.name]
 		if mk == nil or (roundElapsed - mk.last_time) > MULTIKILL_WINDOW_SEC then
 			mk = { count = 1, last_time = roundElapsed }
@@ -272,6 +298,20 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 		end
 		if mk.count > entry.best_multikill then
 			entry.best_multikill = mk.count
+		end
+
+		if isPvp then
+			local pmk = pvpMultikillState[inflictor.name]
+			if pmk == nil or (roundElapsed - pmk.last_time) > MULTIKILL_WINDOW_SEC then
+				pmk = { count = 1, last_time = roundElapsed }
+				pvpMultikillState[inflictor.name] = pmk
+			else
+				pmk.count = pmk.count + 1
+				pmk.last_time = roundElapsed
+			end
+			if pmk.count > entry.pvp_best_multikill then
+				entry.pvp_best_multikill = pmk.count
+			end
 		end
 
 		-- Compute kill distance in meters when killer and victim positions are available
@@ -289,6 +329,18 @@ Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, 
 				entry.longest_hs_m = dist
 				entry.longest_hs_weapon = attributedWeapon
 				entry.longest_hs_victim = tostring(victimName)
+			end
+			if isPvp then
+				if dist > entry.pvp_longest_kill_m and dist < 5000 then
+					entry.pvp_longest_kill_m = dist
+					entry.pvp_longest_kill_weapon = attributedWeapon
+					entry.pvp_longest_kill_victim = tostring(victimName)
+				end
+				if isHeadShot == true and dist > entry.pvp_longest_hs_m and dist < 5000 then
+					entry.pvp_longest_hs_m = dist
+					entry.pvp_longest_hs_weapon = attributedWeapon
+					entry.pvp_longest_hs_victim = tostring(victimName)
+				end
 			end
 		end
 	end)

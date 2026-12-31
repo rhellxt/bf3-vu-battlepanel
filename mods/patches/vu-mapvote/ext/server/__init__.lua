@@ -121,13 +121,23 @@ function setNextMap(mapId)
     print('setNextMapIndex(' .. tostring(mapId - 1) .. ') -> ' .. tostring(res and res[1] or 'nil'))
 end
 
+function getEnabledVotingMaps()
+    local enabled = {}
+    for _, map in ipairs(votingMaps) do
+        if map.enabled then
+            table.insert(enabled, map)
+        end
+    end
+    return enabled
+end
+
 function startVote()
     playerVotes = {}
     currentVoteTime = 0
     votingMaps, orderedMaps = getMaps()
     print('Starting mapvote (voteTime=' .. tostring(voteTime) .. 's)')
     votingActive = true
-    NetEvents:Broadcast('VotemapStart', votingMaps)
+    NetEvents:Broadcast('VotemapStart', getEnabledVotingMaps())
 end
 
 function endVote()
@@ -153,7 +163,7 @@ end
 
 Events:Subscribe('Player:Authenticated', function(player)
     if votingActive then
-        NetEvents:SendTo('VotemapStart', player, votingMaps)
+        NetEvents:SendTo('VotemapStart', player, getEnabledVotingMaps())
     end
 end)
 
@@ -191,7 +201,7 @@ NetEvents:Subscribe('MapVote', function(player, mapId)
         setNextMap(leadingId)
     end
 
-    NetEvents:Broadcast('VotemapStatus', votingMaps)
+    NetEvents:Broadcast('VotemapStatus', getEnabledVotingMaps())
 end)
 
 -- ── Vote countdown ─────────────────────────────────────────────────────────
