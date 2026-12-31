@@ -56,7 +56,9 @@
   background: #355878;
 }
 
-/* Smooth left-to-right section entrance transition */
+/* Smooth left-to-right section entrance transition.
+   Uses `backwards` fill-mode and no persistent `will-change: transform` so
+   finished sections do not create a containing block for `position: fixed` modals. */
 @keyframes bp-section-slide-in {
   0% {
     opacity: 0;
@@ -64,18 +66,17 @@
   }
   100% {
     opacity: 1;
-    transform: translateX(0);
+    transform: none;
   }
 }
 
 .bp-section-enter {
-  animation: bp-section-slide-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: bp-section-slide-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bp-section-enter {
-    animation: bp-section-fade-reduced 160ms ease-out both;
+    animation: bp-section-fade-reduced 160ms ease-out backwards;
   }
   @keyframes bp-section-fade-reduced {
     from {
