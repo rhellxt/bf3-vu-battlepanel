@@ -56,13 +56,16 @@
   background: #355878;
 }
 
-/* Smooth left-to-right section entrance transition.
-   Uses `backwards` fill-mode and no persistent `will-change: transform` so
-   finished sections do not create a containing block for `position: fixed` modals. */
-@keyframes bp-section-slide-in {
+/* Staggered left-to-right card construction transition (inspired by romm-arena).
+   Uses `backwards` fill-mode with `transform: none` at 100% and never transforms
+   the outer container or `.fixed` modals so `position: fixed` overlays stay intact. */
+@keyframes bp-card-build-in {
   0% {
     opacity: 0;
-    transform: translateX(-22px);
+    transform: translateX(-24px) translateY(6px) scale(0.985);
+  }
+  65% {
+    opacity: 1;
   }
   100% {
     opacity: 1;
@@ -70,13 +73,19 @@
   }
 }
 
-.bp-section-enter {
-  animation: bp-section-slide-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+.bp-stagger-host .hud-card {
+  animation: bp-card-build-in 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--bp-i, 0) * 52ms);
+}
+
+.bp-stagger-host .fixed .hud-card {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bp-section-enter {
+  .bp-stagger-host .hud-card {
     animation: bp-section-fade-reduced 160ms ease-out backwards;
+    animation-delay: 0ms;
   }
   @keyframes bp-section-fade-reduced {
     from {

@@ -32,6 +32,7 @@ import { AdminAutoMessagesManager } from './AdminAutoMessagesManager'
 import { AdminBar } from './AdminBar'
 import { AdminFunBotsManager } from './AdminFunBotsManager'
 import { AdminVuLoadingManager } from './AdminVuLoadingManager'
+import { SectionReveal } from './SectionReveal'
 
 type AdminSection =
   | 'actions'
@@ -744,7 +745,7 @@ export function AdminSettingsPanel({
         </div>
       </div>
 
-      <div key={section} className="bp-section-enter">
+      <SectionReveal key={section}>
       {/* SECTION: BanList Manager */}
       {section === 'bans' && (
         <AdminBanManager
@@ -1822,7 +1823,7 @@ export function AdminSettingsPanel({
           </section>
         </div>
       )}
-      </div>
+      </SectionReveal>
 
       {/* Explicit Server Restart Confirmation Modal */}
       {restartConfirmOpen && (

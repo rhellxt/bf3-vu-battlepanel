@@ -17,6 +17,7 @@ import { PlayerStatsModal } from './components/PlayerStatsModal'
 import { RankingCard } from './components/RankingCard'
 import { RulesView } from './components/RulesView'
 import { ScoreboardCard } from './components/ScoreboardCard'
+import { SectionReveal } from './components/SectionReveal'
 import { getMessages, LOCALE_STORAGE_KEY, normalizeLocale, type Locale } from './i18n'
 import { buildPath, navigateToPath, parseLocation } from './router'
 import type { ActiveTab, AuditEntry, AuthState, RankingsResponse, ServerStatus } from './types'
@@ -350,7 +351,7 @@ export default function App() {
           />
         )}
 
-        <div key={activeTab} className="bp-section-enter">
+        <SectionReveal key={activeTab}>
         {activeTab === 'dashboard' && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[340px_minmax(0,1fr)_360px]">
@@ -527,7 +528,7 @@ export default function App() {
             }}
           />
         )}
-        </div>
+        </SectionReveal>
       </main>
 
       <footer className="border-t border-[#152738] bg-[#081018]/90 py-3 text-center text-[11px] text-slate-400">
