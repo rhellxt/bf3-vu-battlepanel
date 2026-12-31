@@ -200,6 +200,16 @@ export interface WeaponStat {
   last_used: string
 }
 
+export interface PlayerDogtag {
+  id: number
+  victim_name: string
+  weapon_id: string
+  weapon_name: string
+  map_id: string
+  map_name: string
+  collected_at: string
+}
+
 export interface PlayerProfileResponse {
   player_name: string
   has_combat_data: boolean
@@ -227,6 +237,7 @@ export interface PlayerProfileResponse {
     last_seen: string
   } | null
   weapons: WeaponStat[]
+  dogtags?: PlayerDogtag[]
   favorite_victim: { name: string; kills: number } | null
   nemesis: { name: string; kills: number } | null
 }

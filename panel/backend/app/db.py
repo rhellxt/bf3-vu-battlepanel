@@ -106,6 +106,22 @@ class RankingStore:
                     PRIMARY KEY (killer_key, victim_key)
                 );
 
+                CREATE TABLE IF NOT EXISTS player_dogtags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    killer_key TEXT NOT NULL,
+                    killer_name TEXT NOT NULL,
+                    victim_key TEXT NOT NULL,
+                    victim_name TEXT NOT NULL,
+                    weapon_id TEXT NOT NULL,
+                    weapon_name TEXT NOT NULL,
+                    map_id TEXT NOT NULL DEFAULT '',
+                    map_name TEXT NOT NULL DEFAULT '',
+                    collected_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_player_dogtags_killer
+                    ON player_dogtags (killer_key, id DESC);
+
                 CREATE TABLE IF NOT EXISTS battle_reports (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     created_at TEXT NOT NULL,
@@ -531,6 +547,8 @@ class RankingStore:
         killer_is_bot: bool,
         victim_is_bot: bool,
         killer_streak: int = 0,
+        map_id: str = "",
+        map_name: str = "",
     ) -> dict[str, Any]:
         """Record a Frostbite player.onKill event into combat profile, weapon stats, and rivalries."""
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -615,6 +633,27 @@ class RankingStore:
                         """,
                         (k_key, killer_name, v_key, victim_name),
                     )
+                    if is_melee:
+                        conn.execute(
+                            """
+                            INSERT INTO player_dogtags (
+                                killer_key, killer_name, victim_key, victim_name,
+                                weapon_id, weapon_name, map_id, map_name, collected_at
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                k_key,
+                                killer_name,
+                                v_key,
+                                victim_name,
+                                weapon_id,
+                                weapon_name,
+                                map_id.strip(),
+                                map_name.strip(),
+                                now_iso,
+                            ),
+                        )
                     month = current_month_key()
                     cur = conn.execute(
                         """
@@ -745,6 +784,17 @@ class RankingStore:
                 (key,),
             ).fetchone()
 
+            dogtag_rows = conn.execute(
+                """
+                SELECT id, victim_name, weapon_id, weapon_name, map_id, map_name, collected_at
+                FROM player_dogtags
+                WHERE killer_key = ?
+                ORDER BY id DESC
+                LIMIT 100
+                """,
+                (key,),
+            ).fetchall()
+
         display_name = (
             (combat["player_name"] if combat else None)
             or (monthly["player_name"] if monthly else None)
@@ -827,6 +877,18 @@ class RankingStore:
             },
             "monthly": monthly_data,
             "weapons": weapons,
+            "dogtags": [
+                {
+                    "id": int(r["id"]),
+                    "victim_name": r["victim_name"],
+                    "weapon_id": r["weapon_id"],
+                    "weapon_name": r["weapon_name"],
+                    "map_id": r["map_id"],
+                    "map_name": r["map_name"],
+                    "collected_at": r["collected_at"],
+                }
+                for r in dogtag_rows
+            ],
             "favorite_victim": dict(fav_victim) if fav_victim else None,
             "nemesis": dict(nemesis) if nemesis else None,
         }
@@ -1353,6 +1415,7 @@ class RankingStore:
                     "player_combat_profile",
                     "player_weapon_stats",
                     "player_rivalries",
+                    "player_dogtags",
                     "battle_reports",
                 ):
                     cur = conn.execute(f"DELETE FROM {table}")

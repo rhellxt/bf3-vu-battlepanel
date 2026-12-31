@@ -249,6 +249,12 @@ class RconEventListener:
                     killer_streak = self._streaks.get(k_key, 0) + 1
                     self._streaks[k_key] = killer_streak
 
+            snap = self._snapshot_provider() if self._snapshot_provider else {}
+            server = snap.get("server") if isinstance(snap, dict) else None
+            server = server if isinstance(server, dict) else {}
+            cur_map_id = str(server.get("map_id") or "")
+            cur_map_name = str(server.get("map_name") or "")
+
             entry = self._store.record_kill_event(
                 killer_name=killer,
                 victim_name=victim,
@@ -257,6 +263,8 @@ class RconEventListener:
                 killer_is_bot=killer_is_bot,
                 victim_is_bot=victim_is_bot,
                 killer_streak=killer_streak,
+                map_id=cur_map_id,
+                map_name=cur_map_name,
             )
             with self._lock:
                 if killer and not killer_is_bot and killer.lower() != victim.lower():

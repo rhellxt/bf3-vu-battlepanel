@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Collected Dogtags Tracker & Dossier Drawer (`player_dogtags`):** Added real-time SQLite
+  dogtag collection history (`victim_name`, `weapon_name`, `map_id`, `map_name`, `collected_at`)
+  for human-vs-human melee kills in `RconEventListener` / `RankingStore`, exposed in
+  `GET /api/players/{name}`. Clicking the **Melee / Tags** KPI card in `PlayerStatsModal` toggles
+  a military dogtag drawer showing each collected tag with victim name, date/time, map, and knife
+  used. Also moved **Total K/D** next to **PvP K/D** in the Dossier KPI row and redesigned the
+  **Current Month**, **Favorite Victim**, and **Nemesis** cards with watermark icons.
 - **Optional VU Mods Integration Guide & Server Patches (`docs/mods-integration.md`,
   `mods/patches/`):** Added a complete integration guide documenting all optional VU mods supported
   by BattlePanel (`BattlePanelTelemetry`, `fun-bots`, `vu-mapvote`, `VU-Loading`,

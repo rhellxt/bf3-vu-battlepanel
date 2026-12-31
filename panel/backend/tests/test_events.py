@@ -159,3 +159,39 @@ def test_chat_events_and_ban_list_parser(tmp_path: Path) -> None:
     }
     assert bans[1]["id_type"] == "guid"
     assert bans[1]["seconds_left"] == 3600
+
+
+def test_dogtag_collection_records_victim_map_and_timestamp(tmp_path):
+    db_file = tmp_path / "dogtags.db"
+    store = RankingStore(str(db_file))
+    settings = _make_settings(db_file)
+    listener = RconEventListener(
+        settings,
+        store,
+        snapshot_provider=lambda: {
+            "server": {"map_id": "MP_Subway", "map_name": "Operation Metro"},
+        },
+    )
+
+    # Human knife kill should record a dogtag with map and timestamp
+    listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Weapons/Knife/Knife", "false"])
+    # Bot knife kill should NOT record a dogtag
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_Alpha", "Weapons/Knife/Knife", "false"])
+    # Regular rifle kill should NOT record a dogtag
+    listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Weapons/AEK971/AEK971", "true"])
+
+    profile = store.get_player_profile("rhellxt")
+    assert profile["combat"]["melee_kills"] == 1
+    assert len(profile["dogtags"]) == 1
+    tag = profile["dogtags"][0]
+    assert tag["victim_name"] == "Uisque"
+    assert tag["weapon_name"] == "Combat Knife"
+    assert tag["map_id"] == "MP_Subway"
+    assert tag["map_name"] == "Operation Metro"
+    assert tag["collected_at"]
+
+    # Full stats reset must also clear player_dogtags
+    deleted = store.reset_stats("all")
+    assert deleted["player_dogtags"] == 1
+    assert store.get_player_profile("rhellxt")["dogtags"] == []
+

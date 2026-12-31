@@ -1,4 +1,19 @@
-import { Award, Check, Crosshair, Flame, Link2, Skull, Swords, Target, X } from 'lucide-react'
+import {
+  Award,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Crosshair,
+  Flame,
+  Link2,
+  MapPin,
+  Skull,
+  Swords,
+  Tag,
+  Target,
+  X,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
@@ -18,12 +33,29 @@ function fmtPlaytime(seconds: number): string {
   return `${m}m`
 }
 
+function fmtDogtagDate(iso: string, locale: Locale): string {
+  try {
+    const dt = new Date(iso)
+    if (Number.isNaN(dt.getTime())) return iso
+    return dt.toLocaleString(locale, {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return iso
+  }
+}
+
 export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsModalProps) {
   const isPt = locale === 'pt-BR'
   const [profile, setProfile] = useState<PlayerProfileResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [showDogtags, setShowDogtags] = useState(false)
 
   useEffect(() => {
     if (!playerName) return
@@ -51,6 +83,7 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
     let cancelled = false
     setLoading(true)
     setError(null)
+    setShowDogtags(false)
     api
       .getPlayerStats(playerName)
       .then((data) => {
@@ -208,15 +241,120 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                     {combat.best_killstreak}
                   </div>
                 </div>
-                <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
-                  <div className="text-[10px] font-semibold text-slate-400 uppercase">
-                    {isPt ? 'Faca / Dogtags' : 'Melee / Tags'}
+                <button
+                  type="button"
+                  onClick={() => setShowDogtags((prev) => !prev)}
+                  className={`rounded-md border p-2.5 text-left transition ${
+                    showDogtags
+                      ? 'border-emerald-400/60 bg-emerald-950/35 ring-1 ring-emerald-400/30'
+                      : 'border-[#1d3245] bg-[#0a131c]/90 hover:border-emerald-500/45 hover:bg-emerald-950/15'
+                  }`}
+                  title={
+                    isPt
+                      ? 'Clique para ver as dogtags coletadas'
+                      : 'Click to view collected dogtags'
+                  }
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-emerald-300/90 uppercase">
+                    <span>{isPt ? 'Faca / Dogtags' : 'Melee / Tags'}</span>
+                    {showDogtags ? (
+                      <ChevronUp className="h-3 w-3 shrink-0 text-emerald-300" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" />
+                    )}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-emerald-300">
                     {combat.melee_kills}
                   </div>
-                </div>
+                </button>
               </div>
+
+              {/* Collected Dogtags Drawer (toggled from Faca / Dogtags card) */}
+              {showDogtags && (
+                <section className="rounded-lg border border-emerald-500/35 bg-gradient-to-br from-emerald-950/25 via-[#0b151e] to-[#0a131c] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Tag className="h-4 w-4 text-emerald-400" />
+                      <h3 className="hud-title text-xs font-bold text-emerald-200">
+                        {isPt ? 'DOGTAGS COLETADAS' : 'COLLECTED DOGTAGS'}
+                      </h3>
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                        {(profile.dogtags ?? []).length}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDogtags(false)}
+                      className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                      aria-label="Close dogtags"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {(profile.dogtags ?? []).length === 0 ? (
+                    <p className="mt-2.5 text-xs text-slate-400">
+                      {combat.melee_kills > 0
+                        ? isPt
+                          ? `${combat.melee_kills} abate(s) de faca registrado(s) antes do histórico detalhado. As próximas dogtags coletadas exibirão jogador, data, horário e mapa.`
+                          : `${combat.melee_kills} melee kill(s) recorded before detailed tracking was enabled. Future dogtags will log victim, date, time, and map.`
+                        : isPt
+                          ? 'Nenhuma dogtag coletada de jogadores humanos ainda.'
+                          : 'No dogtags collected from human players yet.'}
+                    </p>
+                  ) : (
+                    <>
+                      <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {(profile.dogtags ?? []).map((tag) => (
+                          <div
+                            key={tag.id}
+                            className="relative overflow-hidden rounded-lg border border-slate-600/40 bg-gradient-to-br from-[#1b2936] via-[#101c27] to-[#0a121a] px-3.5 py-2.5 shadow-inner"
+                          >
+                            {/* Military dogtag punched eyelet */}
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-1/2 left-2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border border-slate-500/60 bg-[#060b10]"
+                            />
+                            <Tag className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 -rotate-12 text-emerald-400 opacity-10" />
+                            <div className="relative z-10 pl-3.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="truncate font-display text-sm font-extrabold tracking-wide text-white uppercase"
+                                  title={tag.victim_name}
+                                >
+                                  {tag.victim_name}
+                                </span>
+                                <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-950/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                                  {tag.weapon_name}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-300">
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3 w-3 text-slate-400" />
+                                  {fmtDogtagDate(tag.collected_at, locale)}
+                                </span>
+                                {(tag.map_name || tag.map_id) && (
+                                  <span className="inline-flex items-center gap-1 text-cyan-300/90">
+                                    <MapPin className="h-3 w-3 text-cyan-400/80" />
+                                    {tag.map_name || tag.map_id}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {combat.melee_kills > (profile.dogtags ?? []).length && (
+                        <p className="mt-2.5 text-[11px] text-slate-500">
+                          {isPt
+                            ? `+${combat.melee_kills - (profile.dogtags ?? []).length} abate(s) de faca anteriores ao registro detalhado.`
+                            : `+${combat.melee_kills - (profile.dogtags ?? []).length} melee kill(s) recorded before detailed dogtag history.`}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
 
               {/* Monthly Summary + Rivalries */}
               <div className="grid gap-3 md:grid-cols-3">
