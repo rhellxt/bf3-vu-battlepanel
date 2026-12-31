@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, Flame, Map as MapIcon, Users } from 'lucide-react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
@@ -13,6 +13,27 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
   const [hours, setHours] = useState<24 | 168>(24)
   const [data, setData] = useState<ActivitySummaryResponse | null>(null)
   const [hovered, setHovered] = useState<ActivityPoint | null>(null)
+  const chartBoxRef = useRef<HTMLDivElement | null>(null)
+  const [chartWidth, setChartWidth] = useState<number>(800)
+
+  const hasPoints = (data?.points?.length ?? 0) > 0
+
+  useEffect(() => {
+    const el = chartBoxRef.current
+    if (!el) return
+    const updateWidth = () => {
+      const w = Math.floor(el.clientWidth)
+      if (w > 120) setChartWidth(w)
+    }
+    updateWidth()
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(updateWidth)
+      obs.observe(el)
+      return () => obs.disconnect()
+    }
+    window.addEventListener('resize', updateWidth)
+    return () => window.removeEventListener('resize', updateWidth)
+  }, [hasPoints])
 
   const load = useCallback(async (h: 24 | 168) => {
     try {
@@ -31,11 +52,11 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
 
   const points = data?.points ?? []
   const maxY = Math.max(4, ...points.map((p) => Math.max(p.human_count, p.bot_count)))
-  const width = 640
-  const height = 150
-  const padX = 12
+  const width = chartWidth
+  const height = 160
+  const padX = 10
   const padY = 14
-  const plotW = width - padX * 2
+  const plotW = Math.max(100, width - padX * 2)
   const plotH = height - padY * 2
 
   const toX = (idx: number) =>
@@ -138,11 +159,13 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
                 )}
               </div>
 
-              <svg
-                viewBox={`0 0 ${width} ${height}`}
-                className="h-[150px] w-full select-none"
-                onMouseLeave={() => setHovered(null)}
-              >
+              <div ref={chartBoxRef} className="w-full">
+                <svg
+                  viewBox={`0 0 ${width} ${height}`}
+                  preserveAspectRatio="none"
+                  className="block h-[160px] w-full select-none"
+                  onMouseLeave={() => setHovered(null)}
+                >
                 <defs>
                   <linearGradient id="humanAreaGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.35" />
@@ -202,7 +225,8 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
                     />
                   </g>
                 ))}
-              </svg>
+                </svg>
+              </div>
             </>
           )}
         </div>
@@ -220,14 +244,18 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
           ) : (
             <div className="space-y-2">
               {data.top_maps.slice(0, 5).map((m) => {
-                const maxSamples = Math.max(1, data.top_maps[0].samples)
-                const pct = Math.max(12, Math.round((m.samples / maxSamples) * 100))
+                const maxPlays = Math.max(1, ...data.top_maps.slice(0, 5).map((x) => x.plays ?? x.samples))
+                const count = m.plays ?? m.samples
+                const pct = Math.max(12, Math.round((count / maxPlays) * 100))
+                const label = pt
+                  ? `${count} ${count === 1 ? 'vez' : 'vezes'}`
+                  : `${count} ${count === 1 ? 'play' : 'plays'}`
                 return (
                   <div key={m.map_id || m.map_name} className="space-y-0.5">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="truncate font-medium text-slate-200">{m.map_name}</span>
-                      <span className="ml-2 shrink-0 font-mono text-[10px] text-cyan-300">
-                        {pt ? 'Pico' : 'Peak'} {m.peak_humans} · {m.avg_humans} avg
+                      <span className="ml-2 shrink-0 font-mono text-[10px] font-semibold text-cyan-300">
+                        {label}
                       </span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">

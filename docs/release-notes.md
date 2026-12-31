@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Full-Width Dynamic Activity Chart & Map Play Counts (`ActivityChartCard.tsx`, `db.py`):**
+  Made the Server Activity SVG chart dynamically resize to fill 100% of its card width via
+  `ResizeObserver`, and updated **Most Played Maps** to count distinct map runs (`plays`) and
+  display the simple play count (`N vezes` / `N plays`) instead of peak/average player figures.
 - **Crisp SVG Team Flags & Player Country GeoIP Flags (`CountryFlag.tsx`, `geoip.py`,
   `player_countries`):** Replaced the broken CSS gradient US/RU faction badges in `ScoreboardCard`
   with crisp inline SVG flags (`US` and `RU`). Added non-blocking backend GeoIP country resolution

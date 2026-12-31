@@ -1574,8 +1574,9 @@ class RankingStore:
         else:
             points = raw_points[-180:]
 
-        # Top maps by activity
+        # Top maps by activity (count distinct map runs as plays)
         map_agg: dict[str, dict[str, Any]] = {}
+        prev_mid: str | None = None
         for p in raw_points:
             mid = p["map_id"] or p["map_name"]
             if not mid:
@@ -1585,11 +1586,15 @@ class RankingStore:
                 entry = {
                     "map_id": p["map_id"],
                     "map_name": p["map_name"] or p["map_id"],
+                    "plays": 0,
                     "samples": 0,
                     "human_sum": 0,
                     "peak_humans": 0,
                 }
                 map_agg[mid] = entry
+            if mid != prev_mid:
+                entry["plays"] += 1
+                prev_mid = mid
             entry["samples"] += 1
             entry["human_sum"] += p["human_count"]
             if p["human_count"] > entry["peak_humans"]:
@@ -1599,13 +1604,14 @@ class RankingStore:
             {
                 "map_id": v["map_id"],
                 "map_name": v["map_name"],
+                "plays": v["plays"],
                 "samples": v["samples"],
                 "avg_humans": round(v["human_sum"] / v["samples"], 1),
                 "peak_humans": v["peak_humans"],
             }
             for v in sorted(
                 map_agg.values(),
-                key=lambda x: (x["human_sum"], x["peak_humans"], x["samples"]),
+                key=lambda x: (x["plays"], x["human_sum"], x["samples"]),
                 reverse=True,
             )[:8]
         ]

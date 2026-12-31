@@ -436,6 +436,7 @@ export interface ActivityPoint {
 export interface ActivityTopMap {
   map_id: string
   map_name: string
+  plays?: number
   samples: number
   avg_humans: number
   peak_humans: number
