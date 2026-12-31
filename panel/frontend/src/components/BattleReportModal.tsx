@@ -604,7 +604,11 @@ export function BattleReportModal({
                     icon={ShieldAlert}
                     label={pt ? 'CAÇADOR DE BLINDADOS' : 'ANTI-VEHICLE'}
                     playerName={report.highlights.anti_vehicle.name}
-                    detail={`${report.highlights.anti_vehicle.kills} ${pt ? 'em veículos' : 'vehicle kills'}`}
+                    detail={
+                      pt
+                        ? `${report.highlights.anti_vehicle.kills} ${report.highlights.anti_vehicle.kills === 1 ? 'inimigo em veículo' : 'inimigos em veículos'}`
+                        : `${report.highlights.anti_vehicle.kills} ${report.highlights.anti_vehicle.kills === 1 ? 'enemy in vehicle' : 'enemies in vehicles'}`
+                    }
                     cardClass="border-yellow-500/35 bg-gradient-to-br from-yellow-500/15 to-yellow-950/20"
                     labelClass="text-yellow-300"
                     detailClass="text-yellow-200/90"

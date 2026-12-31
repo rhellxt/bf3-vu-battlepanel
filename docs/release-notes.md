@@ -4,6 +4,15 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Anti-Vehicle Highlight Copy (`BattleReportModal.tsx`):** Clarified the `anti_vehicle`
+  highlight subtitle in both locales (`N inimigos em veículos` / `N enemies in vehicles`, with
+  proper singular/plural) so it accurately describes killing enemies inside vehicles rather than
+  ambiguous `"vehicle kills"`.
+- **GeoIP Country Flag Fix (`rcon.py`, `geoip.py`, `collector.py`):** Switched the RCON snapshot
+  query from public `listPlayers all` (which omits player IPs on Frostbite 2 / VU) to authenticated
+  `admin.listPlayers all`, normalized IPv4-mapped IPv6 addresses in `extract_ip`, and added warning
+  diagnostics if player IPs are missing or GeoIP lookups fail.
+
 - **Battle Reports Month Filter & Pagination (`db.py`, `main.py`, `BattleReportsView.tsx`):**
   Added server-side month filtering (`GET /api/reports?month=YYYY-MM&page=1&limit=15`, returning
   `available_months`, `total`, and `total_pages`) and a 15-per-page paginated UI with a month
