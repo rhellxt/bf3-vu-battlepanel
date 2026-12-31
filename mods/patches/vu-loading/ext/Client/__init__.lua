@@ -18,6 +18,7 @@ function VuLoadingClient:__init()
     self.m_ServerName = nil
     self.m_ServerDesc = nil
     self.m_TickRate = nil
+    self.m_Info = (CONFIG and CONFIG.INFO) or {}
     self.m_Rules = (CONFIG and CONFIG.RULES) or {}
     self.m_Maps = (CONFIG and CONFIG.MAPS) or {}
     self.m_HoldSeconds = math.max(0, math.min(30, tonumber(CONFIG and CONFIG.HOLD_SECONDS) or 0))
@@ -131,6 +132,11 @@ function VuLoadingClient:OnVuLoadingInfo(p_Args)
     if p_Args[10] ~= nil then
         self.m_HoldSeconds = math.max(0, math.min(30, tonumber(p_Args[10]) or 0))
     end
+
+    if p_Args[11] ~= nil then
+        self.m_Info = p_Args[11]
+        self.m_NeedUIUpdate = true
+    end
 end
 
 function VuLoadingClient:OnEngineUpdate(p_DeltaTime)
@@ -153,6 +159,7 @@ function VuLoadingClient:OnEngineUpdate(p_DeltaTime)
             m_ServerDesc = tostring(self.m_ServerDesc),
             m_MapCustom = tostring(self.m_MapCustom),
             m_GameModeCustom = tostring(self.m_GameModeCustom),
+            m_Info = self.m_Info,
             m_Rules = self.m_Rules,
             m_TickRate = self.m_TickRate,
             m_Maps = self.m_Maps,

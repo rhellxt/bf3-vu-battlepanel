@@ -278,6 +278,7 @@ export const api = {
       rcon_bridge: boolean
       file_sync_enabled: boolean
       server_description: string
+      info?: string[]
       rules: string[]
       maps: Record<string, string[]>
       hold_seconds: number
@@ -286,12 +287,14 @@ export const api = {
     }>('/api/admin/vu-loading'),
   updateVuLoadingConfig: (payload: {
     server_description?: string
+    info?: string[]
     rules: string[]
     maps: Record<string, string[]>
     hold_seconds?: number
   }) =>
     request<{
       ok: boolean
+      info?: string[]
       rules: string[]
       maps: Record<string, string[]>
       hold_seconds: number

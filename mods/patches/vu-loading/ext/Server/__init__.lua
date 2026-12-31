@@ -18,6 +18,7 @@ function VuLoadingServer:__init()
     self.m_ServerName = nil
     self.m_ServerDesc = nil
     self.m_TickRate = nil
+    self.m_Info = (CONFIG and CONFIG.INFO) or {}
     self.m_Rules = (CONFIG and CONFIG.RULES) or {}
     self.m_Maps = (CONFIG and CONFIG.MAPS) or {}
     self.m_HoldSeconds = math.max(0, math.min(30, tonumber(CONFIG and CONFIG.HOLD_SECONDS) or 0))
@@ -43,6 +44,7 @@ function VuLoadingServer:RegisterRconCommands()
     pcall(function()
         RCON:RegisterCommand('vuloading.getConfig', RemoteCommandFlag.RequiresLogin, function(p_Command, p_Args, p_LoggedIn)
             local s_Payload = {
+                info = self.m_Info or {},
                 rules = self.m_Rules or {},
                 maps = self.m_Maps or {},
                 hold_seconds = self.m_HoldSeconds or 0,
@@ -57,6 +59,9 @@ function VuLoadingServer:RegisterRconCommands()
             local s_Ok, s_Parsed = pcall(json.decode, tostring(p_Args[1]))
             if not s_Ok or type(s_Parsed) ~= 'table' then
                 return { 'InvalidJson' }
+            end
+            if type(s_Parsed.info) == 'table' then
+                self.m_Info = s_Parsed.info
             end
             if type(s_Parsed.rules) == 'table' then
                 self.m_Rules = s_Parsed.rules
@@ -139,7 +144,8 @@ function VuLoadingServer:SendLoadingInformation(p_Player)
         self.m_TickRate,
         self.m_Rules,
         self.m_Maps,
-        self.m_HoldSeconds
+        self.m_HoldSeconds,
+        self.m_Info
     }
 
     if p_Player ~= nil then

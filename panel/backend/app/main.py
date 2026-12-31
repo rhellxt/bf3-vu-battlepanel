@@ -55,6 +55,7 @@ from .vu_loading import (
     VU_LOADING_CDN_BASE,
     read_vu_loading_config,
     read_vu_loading_hold_seconds,
+    read_vu_loading_info,
     write_vu_loading_config,
 )
 
@@ -403,6 +404,7 @@ class FunBotsActionRequest(BaseModel):
 
 class VuLoadingUpdateRequest(BaseModel):
     server_description: str | None = Field(default=None, max_length=256)
+    info: list[str] = Field(default_factory=list, max_length=20)
     rules: list[str] = Field(default_factory=list, max_length=50)
     maps: dict[str, list[str]] = Field(default_factory=dict)
     hold_seconds: float = Field(default=0.0, ge=0.0, le=30.0)
@@ -1322,6 +1324,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         available = False
         server_description = ""
         rcon_bridge = False
+        rcon_info: list[str] | None = None
         rcon_rules: list[str] | None = None
         rcon_maps: dict[str, list[str]] | None = None
         rcon_hold_seconds: float | None = None
@@ -1353,6 +1356,9 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 parsed = json.loads(res_cfg[1])
                 if isinstance(parsed, dict):
                     rcon_bridge = True
+                    raw_info = parsed.get("info")
+                    if isinstance(raw_info, list):
+                        rcon_info = [str(x) for x in raw_info]
                     raw_rules = parsed.get("rules")
                     rcon_rules = [str(x) for x in raw_rules] if isinstance(raw_rules, list) else []
                     raw_maps = parsed.get("maps")
@@ -1372,7 +1378,9 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             pass
 
         file_exists, file_rules, file_maps = read_vu_loading_config(cfg.startup_txt_path)
+        file_info = read_vu_loading_info(cfg.startup_txt_path)
         file_hold_seconds = read_vu_loading_hold_seconds(cfg.startup_txt_path)
+        info = rcon_info if rcon_info is not None else file_info
         rules = rcon_rules if rcon_rules is not None else file_rules
         maps = rcon_maps if rcon_maps is not None else file_maps
         hold_seconds = rcon_hold_seconds if rcon_hold_seconds is not None else file_hold_seconds
@@ -1391,6 +1399,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "rcon_bridge": rcon_bridge,
             "file_sync_enabled": file_exists,
             "server_description": server_description,
+            "info": info,
             "rules": rules,
             "maps": maps,
             "hold_seconds": hold_seconds,
@@ -1403,6 +1412,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         body: VuLoadingUpdateRequest,
         admin: str = Depends(require_superadmin),
     ) -> dict[str, Any]:
+        clean_info = [
+            str(r).replace("\r", " ").replace("\n", " ").strip()[:160]
+            for r in body.info
+            if str(r).strip()
+        ][:20]
         clean_rules = [
             str(r).replace("\r", " ").replace("\n", " ").strip()[:160]
             for r in body.rules
@@ -1437,7 +1451,12 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         synced_rcon = False
         rcon_error: str | None = None
         payload_json = json.dumps(
-            {"rules": clean_rules, "maps": clean_maps, "hold_seconds": clean_hold},
+            {
+                "info": clean_info,
+                "rules": clean_rules,
+                "maps": clean_maps,
+                "hold_seconds": clean_hold,
+            },
             ensure_ascii=False,
         )
         try:
@@ -1454,15 +1473,17 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             clean_rules,
             clean_maps,
             hold_seconds=clean_hold,
+            info=clean_info,
         )
 
         store.log_admin_action(
             admin,
             "vuloading.update",
-            f"rules={len(clean_rules)} maps={len(clean_maps)} hold={clean_hold}s rcon={synced_rcon} file={synced_file}",
+            f"info={len(clean_info)} rules={len(clean_rules)} maps={len(clean_maps)} hold={clean_hold}s rcon={synced_rcon} file={synced_file}",
         )
         return {
             "ok": True,
+            "info": clean_info,
             "rules": clean_rules,
             "maps": clean_maps,
             "hold_seconds": clean_hold,

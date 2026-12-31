@@ -13,8 +13,10 @@ from app.config import Settings
 from app.vu_loading import (
     parse_vu_loading_config,
     parse_vu_loading_hold_seconds,
+    parse_vu_loading_info,
     read_vu_loading_config,
     read_vu_loading_hold_seconds,
+    read_vu_loading_info,
     render_vu_loading_config,
     write_vu_loading_config,
 )
@@ -92,11 +94,20 @@ CONFIG = {
         ]
     }
 
-    rendered = render_vu_loading_config(rules, maps, hold_seconds=5)
+    rendered = render_vu_loading_config(
+        rules,
+        maps,
+        hold_seconds=5,
+        info=["Discord: https://discord.gg/example", "Panel: https://example.com"],
+    )
     rules2, maps2 = parse_vu_loading_config(rendered)
     assert rules2 == rules
     assert maps2 == maps
     assert parse_vu_loading_hold_seconds(rendered) == 5.0
+    assert parse_vu_loading_info(rendered) == [
+        "Discord: https://discord.gg/example",
+        "Panel: https://example.com",
+    ]
 
 
 def test_read_and_write_config_on_disk(tmp_path: Path) -> None:
@@ -111,6 +122,7 @@ def test_read_and_write_config_on_disk(tmp_path: Path) -> None:
         ["Regra 1", "Regra 2"],
         {"MP_Subway": ["https://example.com/metro.jpg"]},
         hold_seconds=6.5,
+        info=["Site: https://example.com"],
     )
     assert ok is True
 
@@ -118,6 +130,7 @@ def test_read_and_write_config_on_disk(tmp_path: Path) -> None:
     assert exists2 is True
     assert rules2 == ["Regra 1", "Regra 2"]
     assert maps2 == {"MP_Subway": ["https://example.com/metro.jpg"]}
+    assert read_vu_loading_info(settings.startup_txt_path) == ["Site: https://example.com"]
     assert read_vu_loading_hold_seconds(settings.startup_txt_path) == 6.5
 
 

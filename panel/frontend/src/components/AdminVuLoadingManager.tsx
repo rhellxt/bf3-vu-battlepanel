@@ -78,6 +78,7 @@ export function AdminVuLoadingManager({
   const [panelRules, setPanelRules] = useState<string[]>([])
 
   const [serverDescription, setServerDescription] = useState('')
+  const [infoText, setInfoText] = useState('')
   const [rulesText, setRulesText] = useState('')
   const [holdSeconds, setHoldSeconds] = useState(5)
   const [maps, setMaps] = useState<Record<string, string[]>>({})
@@ -119,6 +120,7 @@ export function AdminVuLoadingManager({
       setCdnBaseUrl(data.cdn_base_url)
       setPanelRules(data.panel_rules)
       setServerDescription(data.server_description)
+      setInfoText((data.info ?? []).join('\n'))
       setRulesText(data.rules.join('\n'))
       setHoldSeconds(typeof data.hold_seconds === 'number' ? data.hold_seconds : 0)
       setMaps(data.maps)
@@ -137,12 +139,17 @@ export function AdminVuLoadingManager({
     if (e) e.preventDefault()
     setSaving(true)
     try {
+      const cleanInfo = infoText
+        .split('\n')
+        .map((r) => r.trim())
+        .filter(Boolean)
       const cleanRules = rulesText
         .split('\n')
         .map((r) => r.trim())
         .filter(Boolean)
       const res = await api.updateVuLoadingConfig({
         server_description: serverDescription.trim(),
+        info: cleanInfo,
         rules: cleanRules,
         maps,
         hold_seconds: Math.max(0, Math.min(30, Number(holdSeconds) || 0)),
@@ -386,9 +393,35 @@ export function AdminVuLoadingManager({
           </div>
 
           <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] text-slate-300">
+              {pt
+                ? 'Informações & Links — Bloco Esquerdo (1 por linha)'
+                : 'Info & Links — Left Box (1 per line)'}
+            </label>
+            <textarea
+              rows={4}
+              value={infoText}
+              onChange={(e) => setInfoText(e.target.value)}
+              placeholder={
+                pt
+                  ? 'Painel & Ranking: https://seu-painel.exemplo\nDiscord: https://discord.gg/...'
+                  : 'Panel & Ranking: https://your-panel.example\nDiscord: https://discord.gg/...'
+              }
+              className="w-full rounded border border-slate-700 bg-slate-900/80 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-[#f26b1d] focus:outline-none"
+            />
+            <p className="text-[11px] text-slate-500">
+              {pt
+                ? 'Aparece abaixo da descrição no canto inferior esquerdo (ideal para links e avisos curtos).'
+                : 'Displayed below the description on the bottom-left (ideal for links and short notices).'}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <label className="block font-mono text-[11px] text-slate-300">
-                {pt ? 'Regras do Loading (1 por linha)' : 'Loading Rules (1 per line)'}
+                {pt
+                  ? 'Regras do Servidor — Card Direito Centralizado (1 por linha)'
+                  : 'Server Rules — Right Centered Card (1 per line)'}
               </label>
               <button
                 type="button"
@@ -400,7 +433,7 @@ export function AdminVuLoadingManager({
               </button>
             </div>
             <textarea
-              rows={8}
+              rows={7}
               value={rulesText}
               onChange={(e) => setRulesText(e.target.value)}
               placeholder={
@@ -412,8 +445,8 @@ export function AdminVuLoadingManager({
             />
             <p className="text-[11px] text-slate-500">
               {pt
-                ? 'Deixe em branco para ocultar a caixa de regras na tela de loading.'
-                : 'Leave empty to hide the rules box on the loading screen.'}
+                ? 'Deixe em branco para ocultar o card de regras no canto direito da tela de loading.'
+                : 'Leave empty to hide the right-side rules card on the loading screen.'}
             </p>
           </div>
 
