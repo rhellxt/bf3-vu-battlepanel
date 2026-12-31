@@ -171,6 +171,9 @@ WEAPON_ALIASES: dict[str, str] = {
     "M16_Burst": "M16A4",
     "M16": "M16A4",
     "AK74": "AK74M",
+    "AN-94": "AN94",
+    "AN-94 Abakan": "AN94",
+    "AN94 Abakan": "AN94",
     "AUGA3": "SteyrAug",
     "AUG A3": "SteyrAug",
     "AUG": "SteyrAug",
@@ -214,6 +217,9 @@ WEAPON_ALIASES: dict[str, str] = {
     "SAIGA 12K": "Saiga20K",
     "SAIGA12K": "Saiga20K",
     "Saiga_20K": "Saiga20K",
+    "Siaga20k": "Saiga20K",  # DICE typo in BF3 Frostbite weapon code
+    "Siaga20K": "Saiga20K",
+    "Siaga_20k": "Saiga20K",
     # Sidearms
     "G17C": "Glock17",
     "Glock17C": "Glock17",

@@ -272,7 +272,15 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
                   </p>
                   <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-[#193044] pt-2 font-mono text-[10px] text-slate-300">
                     <div>
-                      <span className="text-slate-500">{pt ? 'Calibre:' : 'Caliber:'}</span>{' '}
+                      <span className="text-slate-500">
+                        {w.category === 'Vehicle' || w.category === 'Stationary'
+                          ? pt
+                            ? 'Armamento:'
+                            : 'Armament:'
+                          : pt
+                            ? 'Calibre:'
+                            : 'Caliber:'}
+                      </span>{' '}
                       <strong className="text-white">{spec.caliber}</strong>
                     </div>
                     {spec.rpm && (
@@ -291,6 +299,18 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
                       <div>
                         <span className="text-slate-500">{pt ? 'Carregador:' : 'Magazine:'}</span>{' '}
                         <strong className="text-white">{spec.mag}</strong>
+                      </div>
+                    )}
+                    {spec.crew && (
+                      <div>
+                        <span className="text-slate-500">{pt ? 'Tripulação:' : 'Crew:'}</span>{' '}
+                        <strong className="text-cyan-300">{spec.crew}</strong>
+                      </div>
+                    )}
+                    {spec.topSpeed && (
+                      <div>
+                        <span className="text-slate-500">{pt ? 'Vel. Máx.:' : 'Top Speed:'}</span>{' '}
+                        <strong className="text-white">{spec.topSpeed}</strong>
                       </div>
                     )}
                   </div>
@@ -457,10 +477,36 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
 
                     <p className="text-xs leading-relaxed text-slate-200">{spec.summary}</p>
 
-                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {spec.manufacturer && (
+                        <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
+                          <div className="text-[10px] text-slate-500 uppercase">
+                            {pt ? 'Fabricante' : 'Manufacturer'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-bold text-white">
+                            {spec.manufacturer}
+                          </div>
+                        </div>
+                      )}
+                      {spec.role && (
+                        <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
+                          <div className="text-[10px] text-slate-500 uppercase">
+                            {pt ? 'Função Principal' : 'Primary Role'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-bold text-cyan-300">
+                            {spec.role}
+                          </div>
+                        </div>
+                      )}
                       <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
                         <div className="text-[10px] text-slate-500 uppercase">
-                          {pt ? 'Calibre / Arma' : 'Caliber'}
+                          {detailWeapon.category === 'Vehicle' || detailWeapon.category === 'Stationary'
+                            ? pt
+                              ? 'Armamento'
+                              : 'Armament'
+                            : pt
+                              ? 'Calibre / Arma'
+                              : 'Caliber'}
                         </div>
                         <div className="mt-0.5 font-mono text-xs font-bold text-white">
                           {spec.caliber}
@@ -479,7 +525,7 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
                       {spec.velocity && (
                         <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
                           <div className="text-[10px] text-slate-500 uppercase">
-                            {pt ? 'Velocidade' : 'Velocity'}
+                            {pt ? 'Velocidade Projétil' : 'Muzzle Velocity'}
                           </div>
                           <div className="mt-0.5 font-mono text-xs font-bold text-white">
                             {spec.velocity}
@@ -496,6 +542,46 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
                           </div>
                         </div>
                       )}
+                      {spec.crew && (
+                        <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
+                          <div className="text-[10px] text-slate-500 uppercase">
+                            {pt ? 'Tripulação' : 'Crew'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-bold text-white">
+                            {spec.crew}
+                          </div>
+                        </div>
+                      )}
+                      {spec.topSpeed && (
+                        <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
+                          <div className="text-[10px] text-slate-500 uppercase">
+                            {pt ? 'Velocidade Máx.' : 'Top Speed'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-bold text-cyan-300">
+                            {spec.topSpeed}
+                          </div>
+                        </div>
+                      )}
+                      {spec.engine && (
+                        <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
+                          <div className="text-[10px] text-slate-500 uppercase">
+                            {pt ? 'Motor / Propulsão' : 'Engine / Powerplant'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-bold text-white">
+                            {spec.engine}
+                          </div>
+                        </div>
+                      )}
+                      {spec.weight && (
+                        <div className="rounded border border-[#193044] bg-[#08121c] px-2.5 py-2">
+                          <div className="text-[10px] text-slate-500 uppercase">
+                            {pt ? 'Peso' : 'Weight'}
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs font-bold text-white">
+                            {spec.weight}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -504,7 +590,13 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
                     <div className="mb-3 flex items-center justify-between">
                       <h4 className="hud-title flex items-center gap-1.5 text-xs font-bold tracking-wider text-amber-300 uppercase">
                         <Trophy className="h-3.5 w-3.5" />
-                        {pt ? 'TOP ESPECIALISTAS COM ESTA ARMA' : 'TOP SPECIALISTS WITH THIS WEAPON'}
+                        {detailWeapon.category === 'Vehicle'
+                          ? pt
+                            ? 'TOP ESPECIALISTAS COM ESTE VEÍCULO'
+                            : 'TOP SPECIALISTS WITH THIS VEHICLE'
+                          : pt
+                            ? 'TOP ESPECIALISTAS COM ESTA ARMA'
+                            : 'TOP SPECIALISTS WITH THIS WEAPON'}
                       </h4>
                       <span className="font-mono text-xs text-slate-400">
                         {detailWeapon.kills.toLocaleString(locale)} {pt ? 'abates totais' : 'total kills'}

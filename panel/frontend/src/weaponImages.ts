@@ -176,6 +176,8 @@ const WEAPON_IMAGE_COMPACT: Record<string, string> = (() => {
     '870mcs': 'remington870.png',
     mk3a1: 'xp1_jackhammer.png',
     saiga12k: 'saiga12.png',
+    siaga20k: 'saiga12.png',
+    an94abakan: 'an94.png',
     g17c: 'glock17.png',
     g18: 'glock18.png',
     '93r': 'm93r.png',
