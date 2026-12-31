@@ -23,7 +23,7 @@ directly from the web UI.
 | **`VU-Loading`** *(V10)* | [kaloczikvn/VU-Loading](https://github.com/kaloczikvn/VU-Loading) | Live **Admin → VU-LOADING** manager for `vars.serverDescription`, loading screen rules, and custom per-map 4K artwork (default CDN preview, image upload, or custom URLs) with live RCON apply + `config.lua` persistence | Yes — [`mods/patches/vu-loading/`](../mods/patches/vu-loading/ext/Server/__init__.lua) |
 | **`BetterIngameAdmin`** | Community VU mod (`BetterIngameAdmin`) | Optional **Fullscreen (Big Yell)** option in the admin messaging bar via `bia.bigYell` | Yes — [`mods/patches/better-ingame-admin/`](../mods/patches/better-ingame-admin/bigyell-rcon-snippet.lua) |
 | **`gameAdmin`** | Community VU mod (`gameAdmin`) | In-game admin permissions (`permissions.add` / `gameAdmin.*`) alongside BattlePanel | No patch needed |
-| **`VEManager` + `BetterBF3VisualMod`** | [VU Forums #3804](https://community.veniceunleashed.net/t/better-bf3-visual-mod-better-looking-maps/3804) / [BF3RM/VEManager](https://github.com/BF3RM/VEManager) | Custom per-map Visual Environment presets (`HasWebUI: false`); auto-listed in BattlePanel status & Admin Mods tab (requires `vu.ColorCorrectionEnabled false`) | No patch needed |
+| **`VEManager` + `BetterBF3VisualMod`** | [VU Forums #3804](https://community.veniceunleashed.net/t/better-bf3-visual-mod-better-looking-maps/3804) / [BF3RM/VEManager](https://github.com/BF3RM/VEManager) | Custom per-map Visual Environment presets (`HasWebUI: false`) + optional `!nightmode` / `!disabletime` runtime `DN_APPLY_PATCHES` toggle patch; auto-listed in BattlePanel status & Admin Mods tab (requires `vu.ColorCorrectionEnabled false`) | Optional — [`mods/patches/vemanager/`](../mods/patches/vemanager/ext/Server/TimeServer.lua) |
 | **`VU-More-Gore`** | [lywit/VU-More-Gore](https://github.com/lywit/VU-More-Gore) | Enhanced blood effects, blood pools, and dismemberment (`HasWebUI: false`); auto-listed in BattlePanel status & Admin Mods tab | No patch needed |
 
 ---
@@ -208,7 +208,17 @@ client tweaks (`FlashlightSettings.lua`, `ReduceBlueHUDSettings.lua`,
 3. Add `VEManager` and `BetterBF3VisualMod` (in that order) to `Admin/ModList.txt`.
 4. Set `vu.ColorCorrectionEnabled false` in `Admin/Startup.txt` (required so DICE's default color
    grading does not override the custom presets).
-5. Restart the BF3 VU server. BattlePanel auto-detects both mods via `modList.ListRunning` and
+5. *(Optional — Dynamic Night Mode patch)* To allow admins to toggle `DN_APPLY_PATCHES` at runtime
+   with `!nightmode` (enables dark-map mesh/light patches, restarts the round, and auto-applies
+   night on `Level:Loaded`) and revert cleanly with `!disabletime` (disables patches and restarts
+   the round), replace:
+   - `Admin/Mods/VEManager/ext/Server/TimeServer.lua` with
+     [`mods/patches/vemanager/ext/Server/TimeServer.lua`](../mods/patches/vemanager/ext/Server/TimeServer.lua)
+   - `Admin/Mods/VEManager/ext/Client/Modules/Time.lua` with
+     [`mods/patches/vemanager/ext/Client/Modules/Time.lua`](../mods/patches/vemanager/ext/Client/Modules/Time.lua)
+   Make sure `DEV_ENABLE_CHAT_COMMANDS = true` and your admin soldier name is listed in `ADMINS`
+   inside `Admin/Mods/VEManager/ext/Shared/Config.lua`.
+6. Restart the BF3 VU server. BattlePanel auto-detects both mods via `modList.ListRunning` and
    allows toggling them in **Admin → Mods**.
 
 ---
