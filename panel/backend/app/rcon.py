@@ -355,7 +355,7 @@ class FrostbiteRconClient:
                 ["serverInfo"],
                 ["mapList.getMapIndices"],
                 ["mapList.list"],
-                ["listPlayers", "all"],
+                ["admin.listPlayers", "all"],
                 ["vu.FrequencyMode"],
                 ["vu.Fps"],
                 ["modList.ListRunning"],

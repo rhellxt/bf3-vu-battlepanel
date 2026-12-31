@@ -188,6 +188,15 @@ class ServerCollector:
 
         player_ips = raw.get("player_ips") or {}
         stored_countries = self._store.get_player_countries_map([p["name"] for p in humans]) if humans else {}
+        if humans and not player_ips:
+            if not getattr(self, "_warned_missing_ips", False):
+                logger.warning(
+                    "RCON admin.listPlayers returned no player IPs for %d online human(s); GeoIP flags cannot be resolved from RCON",
+                    len(humans),
+                )
+                self._warned_missing_ips = True
+        elif player_ips:
+            self._warned_missing_ips = False
         for p in humans:
             p_key = str(p.get("name") or "").strip().lower()
             raw_ip = str(player_ips.get(p_key) or "").strip()

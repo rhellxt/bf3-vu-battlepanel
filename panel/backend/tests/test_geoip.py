@@ -11,6 +11,8 @@ def test_extract_ip_and_private_detection() -> None:
     assert extract_ip("192.168.3.10:3659") == "192.168.3.10"
     assert extract_ip("200.147.35.149:3659") == "200.147.35.149"
     assert extract_ip("187.11.22.33") == "187.11.22.33"
+    assert extract_ip("::ffff:192.168.3.10") == "192.168.3.10"
+    assert extract_ip("[::ffff:200.147.35.149]:3659") == "200.147.35.149"
     assert extract_ip("not-an-ip") == ""
     assert is_private_or_local_ip("192.168.3.10") is True
     assert is_private_or_local_ip("172.28.0.2") is True

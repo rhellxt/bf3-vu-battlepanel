@@ -28,8 +28,10 @@ def extract_ip(raw_ip: str) -> str:
         if maybe_port.isdigit():
             text = host
     try:
-        ipaddress.ip_address(text)
-        return text
+        addr = ipaddress.ip_address(text)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(addr)
     except ValueError:
         return ""
 
@@ -61,7 +63,7 @@ def _http_fetch_country(ip_str: str | None = None, timeout: float = _HTTP_TIMEOU
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        logger.debug("GeoIP lookup failed for %s: %s", ip_str or "self", exc)
+        logger.warning("GeoIP lookup failed for %s: %s", ip_str or "self", exc)
         return ""
 
     if not isinstance(payload, dict) or payload.get("status") != "success":
