@@ -7,6 +7,7 @@ export interface Messages {
   navRanking: string
   navArsenal: string
   navReports: string
+  navRecords: string
   navRules: string
   navGuide: string
   navAdmin: string
@@ -152,6 +153,7 @@ const EN: Messages = {
   navRanking: 'MONTHLY RANKING',
   navArsenal: 'ARSENAL',
   navReports: 'BATTLE REPORTS',
+  navRecords: 'RECORDS',
   navRules: 'RULES & INFO',
   navGuide: 'HOW TO PLAY',
   navAdmin: 'ADMIN PANEL',
@@ -309,6 +311,7 @@ const PT_BR: Messages = {
   navRanking: 'RANKING MENSAL',
   navArsenal: 'ARSENAL',
   navReports: 'RELATÓRIOS',
+  navRecords: 'RECORDES',
   navRules: 'REGRAS & INFO',
   navGuide: 'GUIA',
   navAdmin: 'PAINEL ADMIN',

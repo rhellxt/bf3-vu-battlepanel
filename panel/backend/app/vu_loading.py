@@ -15,6 +15,7 @@ _BLOCK_COMMENT_RE = re.compile(r"--\[\[.*?\]\]", re.DOTALL)
 _LINE_COMMENT_RE = re.compile(r"--[^\n]*")
 _LUA_STRING_RE = re.compile(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'')
 _MAP_ENTRY_RE = re.compile(r'\[\s*"((?:[^"\\]|\\.)*)"\s*\]\s*=\s*\{(.*?)\}', re.DOTALL)
+_HOLD_SECONDS_RE = re.compile(r"\bHOLD_SECONDS\s*=\s*([0-9]+(?:\.[0-9]+)?)")
 
 
 def resolve_vu_loading_config_path(startup_txt_path: str) -> Path | None:
@@ -127,9 +128,29 @@ def parse_vu_loading_config(raw: str) -> tuple[list[str], dict[str, list[str]]]:
     return rules, maps
 
 
-def render_vu_loading_config(rules: list[str], maps: dict[str, list[str]]) -> str:
+def parse_vu_loading_hold_seconds(raw: str) -> float:
+    """Parse CONFIG.HOLD_SECONDS from VU-Loading's config.lua (0..30)."""
+    cleaned = _BLOCK_COMMENT_RE.sub("", raw)
+    no_comments = _LINE_COMMENT_RE.sub("", cleaned)
+    m = _HOLD_SECONDS_RE.search(no_comments)
+    if not m:
+        return 0.0
+    try:
+        val = float(m.group(1))
+    except ValueError:
+        return 0.0
+    return max(0.0, min(30.0, round(val, 1)))
+
+
+def render_vu_loading_config(
+    rules: list[str],
+    maps: dict[str, list[str]],
+    hold_seconds: float = 0.0,
+) -> str:
     """Render a valid VU-Loading config.lua file."""
-    lines = ["CONFIG = {", "    RULES = {"]
+    clamped_hold = max(0.0, min(30.0, round(float(hold_seconds or 0.0), 1)))
+    hold_literal = str(int(clamped_hold)) if clamped_hold.is_integer() else f"{clamped_hold:.1f}"
+    lines = ["CONFIG = {", f"    HOLD_SECONDS = {hold_literal},", "    RULES = {"]
     for rule in rules:
         clean = _escape_lua_string(rule)
         if clean:
@@ -164,10 +185,23 @@ def read_vu_loading_config(startup_txt_path: str) -> tuple[bool, list[str], dict
         return False, [], {}
 
 
+def read_vu_loading_hold_seconds(startup_txt_path: str) -> float:
+    """Read HOLD_SECONDS from VU-Loading config.lua on disk."""
+    cfg_path = resolve_vu_loading_config_path(startup_txt_path)
+    if cfg_path is None or not cfg_path.is_file():
+        return 0.0
+    try:
+        raw = cfg_path.read_text(encoding="utf-8", errors="replace")
+        return parse_vu_loading_hold_seconds(raw)
+    except OSError:
+        return 0.0
+
+
 def write_vu_loading_config(
     startup_txt_path: str,
     rules: list[str],
     maps: dict[str, list[str]],
+    hold_seconds: float = 0.0,
 ) -> bool:
     """Atomically write VU-Loading config.lua on disk."""
     cfg_path = resolve_vu_loading_config_path(startup_txt_path)
@@ -176,7 +210,7 @@ def write_vu_loading_config(
     try:
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         orig_mode = cfg_path.stat().st_mode & 0o777 if cfg_path.is_file() else 0o664
-        content = render_vu_loading_config(rules, maps)
+        content = render_vu_loading_config(rules, maps, hold_seconds=hold_seconds)
         tmp_path = cfg_path.with_suffix(".lua.tmp")
         tmp_path.write_text(content, encoding="utf-8")
         try:

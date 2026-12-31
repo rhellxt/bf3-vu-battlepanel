@@ -294,15 +294,12 @@ export function AdminSettingsPanel({
         whatsapp_url: whatsappUrl,
         website_url: websiteUrl,
       })
-      const suffix = res.synced_startup
-        ? isPt
-          ? ' (+ Startup.txt)'
-          : ' (+ Startup.txt)'
-        : res.synced_rcon
-          ? isPt
-            ? ' (+ nome no jogo via RCON)'
-            : ' (+ in-game name via RCON)'
-          : ''
+      const notes: string[] = []
+      if (res.synced_rcon) notes.push('RCON')
+      if (res.synced_startup) notes.push('Startup.txt')
+      if (res.synced_pelican) notes.push('Pelican SERVER_NAME')
+      if (res.pelican_error) notes.push(`Pelican: ${res.pelican_error}`)
+      const suffix = notes.length > 0 ? ` (${notes.join(' · ')})` : ''
       onNotify('ok', (isPt ? 'Configurações salvas!' : 'Panel settings saved!') + suffix)
       await Promise.all([onRefreshStatus(), loadSettings(), onRefreshAudit()])
     } catch (err) {
@@ -377,7 +374,9 @@ export function AdminSettingsPanel({
       const detail = notes.length > 0 ? ` (${notes.join(' · ')})` : ''
       onNotify(
         'ok',
-        (isPt ? 'Banner enviado e publicado em /server-banner.jpg!' : 'Banner uploaded and hosted at /server-banner.jpg!') +
+        (isPt
+          ? `Banner enviado e publicado em ${res.banner_url || '/server-banner.jpg'}!`
+          : `Banner uploaded and hosted at ${res.banner_url || '/server-banner.jpg'}!`) +
           detail,
       )
       await Promise.all([loadSettings(), onRefreshAudit()])
@@ -406,8 +405,10 @@ export function AdminSettingsPanel({
     }
   }
 
+  const currentBannerPath = cfg?.banner?.url || '/server-banner.jpg'
+
   const handleCopyStartupBannerLine = async () => {
-    const line = `vu.ServerBanner "${window.location.origin}/server-banner.jpg"`
+    const line = `vu.ServerBanner "${window.location.origin}${currentBannerPath}"`
     try {
       await navigator.clipboard.writeText(line)
       onNotify('ok', isPt ? 'Linha do Startup.txt copiada!' : 'Startup.txt line copied!')
@@ -1142,7 +1143,7 @@ export function AdminSettingsPanel({
                   )}
                 </div>
                 <img
-                  src={`/server-banner.jpg?t=${bannerCacheBust}`}
+                  src={`${currentBannerPath}?t=${bannerCacheBust}`}
                   alt="Current VU Server Banner"
                   className="block w-full object-cover"
                   style={{ aspectRatio: '1378 / 162' }}
@@ -1172,7 +1173,7 @@ export function AdminSettingsPanel({
                   : 'Startup.txt line (to persist across container restarts in Pelican)'}
               </div>
               <code className="mt-0.5 block truncate font-mono text-xs text-cyan-300">
-                {`vu.ServerBanner "${window.location.origin}/server-banner.jpg"`}
+                {`vu.ServerBanner "${window.location.origin}${currentBannerPath}"`}
               </code>
             </div>
             <button

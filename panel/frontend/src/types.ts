@@ -152,6 +152,7 @@ export type ActiveTab =
   | 'ranking'
   | 'arsenal'
   | 'reports'
+  | 'records'
   | 'rules'
   | 'guide'
   | 'admin'
@@ -188,6 +189,8 @@ export interface AdminSettingsResponse {
     size_bytes: number
     updated_at: string | null
     live_url: string
+    version?: number
+    url?: string
   }
 }
 
@@ -331,6 +334,37 @@ export interface ArsenalResponse {
   weapons: ArsenalWeaponEntry[]
 }
 
+export type BattleRecordGroup = 'precision' | 'performance' | 'vehicles_support' | 'matches'
+
+export interface BattleRecordEntry {
+  player_name: string
+  country_code?: string
+  value: number
+  detail: Record<string, string | number | undefined>
+  report_id: number | null
+  created_at: string
+  map_id: string
+  map_name: string
+  gamemode: string
+  gamemode_label: string
+}
+
+export interface BattleRecordCard {
+  id: string
+  group: BattleRecordGroup
+  unit: string
+  holder: BattleRecordEntry
+  runners_up: BattleRecordEntry[]
+}
+
+export interface BattleRecordsResponse {
+  mode: 'pvp' | 'all'
+  month: string | null
+  available_months: string[]
+  total_reports_analyzed: number
+  records: BattleRecordCard[]
+}
+
 export interface BattleReportSummary {
   id: number
   created_at: string
@@ -442,6 +476,15 @@ export interface ActivityTopMap {
   peak_humans: number
 }
 
+export interface ActivityTopMode {
+  gamemode: string
+  gamemode_label: string
+  plays?: number
+  samples: number
+  avg_humans: number
+  peak_humans: number
+}
+
 export interface ActivitySummaryResponse {
   hours: number
   total_samples: number
@@ -449,6 +492,7 @@ export interface ActivitySummaryResponse {
   avg_humans: number
   points: ActivityPoint[]
   top_maps: ActivityTopMap[]
+  top_modes?: ActivityTopMode[]
 }
 
 export interface PlayerCompareResponse {

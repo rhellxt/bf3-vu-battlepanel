@@ -189,7 +189,67 @@ class RankingStore:
                 conn.execute(
                     "ALTER TABLE monthly_stats ADD COLUMN pvp_deaths INTEGER NOT NULL DEFAULT 0"
                 )
+            self._migrate_monthly_player_keys(conn)
             self._migrate_weapon_ids(conn)
+
+    @staticmethod
+    def _migrate_monthly_player_keys(conn: sqlite3.Connection) -> None:
+        """Idempotently normalize legacy GUID-based player_key rows to lower(player_name) and merge duplicates."""
+        rows = conn.execute(
+            """
+            SELECT month, player_key, player_name, kills, deaths, pvp_kills, pvp_deaths,
+                   score, play_seconds, wins, last_seen
+            FROM monthly_stats
+            WHERE player_key != lower(trim(player_name))
+            """
+        ).fetchall()
+        for row in rows:
+            raw_key = str(row["player_key"])
+            canonical_key = str(row["player_name"] or "").strip().lower()
+            if not canonical_key or canonical_key == raw_key:
+                continue
+            conn.execute(
+                """
+                INSERT INTO monthly_stats (
+                    month, player_key, player_name, kills, deaths, pvp_kills, pvp_deaths,
+                    score, play_seconds, wins, last_seen
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(month, player_key) DO UPDATE SET
+                    player_name = CASE
+                        WHEN excluded.last_seen >= last_seen THEN excluded.player_name
+                        ELSE player_name
+                    END,
+                    kills = kills + excluded.kills,
+                    deaths = deaths + excluded.deaths,
+                    pvp_kills = pvp_kills + excluded.pvp_kills,
+                    pvp_deaths = pvp_deaths + excluded.pvp_deaths,
+                    score = score + excluded.score,
+                    play_seconds = play_seconds + excluded.play_seconds,
+                    wins = wins + excluded.wins,
+                    last_seen = CASE
+                        WHEN excluded.last_seen > last_seen THEN excluded.last_seen
+                        ELSE last_seen
+                    END
+                """,
+                (
+                    row["month"],
+                    canonical_key,
+                    str(row["player_name"]).strip(),
+                    int(row["kills"]),
+                    int(row["deaths"]),
+                    int(row["pvp_kills"]),
+                    int(row["pvp_deaths"]),
+                    int(row["score"]),
+                    int(row["play_seconds"]),
+                    int(row["wins"]),
+                    row["last_seen"],
+                ),
+            )
+            conn.execute(
+                "DELETE FROM monthly_stats WHERE month = ? AND player_key = ?",
+                (row["month"], raw_key),
+            )
 
     @staticmethod
     def _migrate_weapon_ids(conn: sqlite3.Connection) -> None:
@@ -331,6 +391,10 @@ class RankingStore:
         play_seconds_delta: int,
         wins_delta: int = 0,
     ) -> None:
+        canonical_key = (player_name or player_key).strip().lower()
+        clean_name = (player_name or player_key).strip()
+        if not canonical_key:
+            return
         now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock, self._connect() as conn:
             conn.execute(
@@ -350,8 +414,8 @@ class RankingStore:
                 """,
                 (
                     month,
-                    player_key,
-                    player_name,
+                    canonical_key,
+                    clean_name,
                     max(0, kills_delta),
                     max(0, deaths_delta),
                     max(0, score_delta),
@@ -701,28 +765,20 @@ class RankingStore:
                             ),
                         )
                     month = current_month_key()
-                    cur = conn.execute(
+                    conn.execute(
                         """
-                        UPDATE monthly_stats
-                        SET pvp_kills = pvp_kills + 1, last_seen = ?
-                        WHERE month = ? AND lower(player_name) = ?
-                        """,
-                        (now_iso, month, k_key),
-                    )
-                    if cur.rowcount == 0:
-                        conn.execute(
-                            """
-                            INSERT INTO monthly_stats (
-                                month, player_key, player_name, kills, deaths,
-                                pvp_kills, pvp_deaths, score, play_seconds, wins, last_seen
-                            )
-                            VALUES (?, ?, ?, 0, 0, 1, 0, 0, 0, 0, ?)
-                            ON CONFLICT(month, player_key) DO UPDATE SET
-                                pvp_kills = pvp_kills + 1,
-                                last_seen = excluded.last_seen
-                            """,
-                            (month, k_key, killer_name, now_iso),
+                        INSERT INTO monthly_stats (
+                            month, player_key, player_name, kills, deaths,
+                            pvp_kills, pvp_deaths, score, play_seconds, wins, last_seen
                         )
+                        VALUES (?, ?, ?, 0, 0, 1, 0, 0, 0, 0, ?)
+                        ON CONFLICT(month, player_key) DO UPDATE SET
+                            player_name = excluded.player_name,
+                            pvp_kills = pvp_kills + 1,
+                            last_seen = excluded.last_seen
+                        """,
+                        (month, k_key, killer_name.strip(), now_iso),
+                    )
 
             # Record victim death (human-vs-human PvP only; deaths to bots are excluded from PvP K/D)
             if victim_name and not victim_is_bot and not killer_is_bot:
@@ -742,28 +798,20 @@ class RankingStore:
                     (v_key, victim_name, now_iso),
                 )
                 month = current_month_key()
-                cur = conn.execute(
+                conn.execute(
                     """
-                    UPDATE monthly_stats
-                    SET pvp_deaths = pvp_deaths + 1, last_seen = ?
-                    WHERE month = ? AND lower(player_name) = ?
-                    """,
-                    (now_iso, month, v_key),
-                )
-                if cur.rowcount == 0:
-                    conn.execute(
-                        """
-                        INSERT INTO monthly_stats (
-                            month, player_key, player_name, kills, deaths,
-                            pvp_kills, pvp_deaths, score, play_seconds, wins, last_seen
-                        )
-                        VALUES (?, ?, ?, 0, 0, 0, 1, 0, 0, 0, ?)
-                        ON CONFLICT(month, player_key) DO UPDATE SET
-                            pvp_deaths = pvp_deaths + 1,
-                            last_seen = excluded.last_seen
-                        """,
-                        (month, v_key, victim_name, now_iso),
+                    INSERT INTO monthly_stats (
+                        month, player_key, player_name, kills, deaths,
+                        pvp_kills, pvp_deaths, score, play_seconds, wins, last_seen
                     )
+                    VALUES (?, ?, ?, 0, 0, 0, 1, 0, 0, 0, ?)
+                    ON CONFLICT(month, player_key) DO UPDATE SET
+                        player_name = excluded.player_name,
+                        pvp_deaths = pvp_deaths + 1,
+                        last_seen = excluded.last_seen
+                    """,
+                    (month, v_key, victim_name.strip(), now_iso),
+                )
 
         return {
             "timestamp": now_iso,
@@ -1515,9 +1563,19 @@ class RankingStore:
                     "player_rivalries",
                     "player_dogtags",
                     "battle_reports",
+                    "server_activity",
                 ):
                     cur = conn.execute(f"DELETE FROM {table}")
                     deleted[table] = max(0, int(cur.rowcount))
+                try:
+                    conn.execute(
+                        """
+                        DELETE FROM sqlite_sequence
+                        WHERE name IN ('battle_reports', 'player_dogtags', 'server_activity')
+                        """
+                    )
+                except sqlite3.OperationalError:
+                    pass
         return deleted
 
     def record_activity_sample(
@@ -1588,6 +1646,7 @@ class RankingStore:
                 "avg_humans": 0.0,
                 "points": [],
                 "top_maps": [],
+                "top_modes": [],
             }
 
         peak_humans = max(p["human_count"] for p in raw_points)
@@ -1620,31 +1679,54 @@ class RankingStore:
         else:
             points = raw_points[-180:]
 
-        # Top maps by activity (count distinct map runs as plays)
+        # Top maps & top game modes by activity (count distinct map/mode runs as plays)
         map_agg: dict[str, dict[str, Any]] = {}
+        mode_agg: dict[str, dict[str, Any]] = {}
         prev_mid: str | None = None
+        prev_run_sig: tuple[str, str] | None = None
         for p in raw_points:
             mid = p["map_id"] or p["map_name"]
-            if not mid:
-                continue
-            entry = map_agg.get(mid)
-            if entry is None:
-                entry = {
-                    "map_id": p["map_id"],
-                    "map_name": p["map_name"] or p["map_id"],
-                    "plays": 0,
-                    "samples": 0,
-                    "human_sum": 0,
-                    "peak_humans": 0,
-                }
-                map_agg[mid] = entry
-            if mid != prev_mid:
-                entry["plays"] += 1
-                prev_mid = mid
-            entry["samples"] += 1
-            entry["human_sum"] += p["human_count"]
-            if p["human_count"] > entry["peak_humans"]:
-                entry["peak_humans"] = p["human_count"]
+            if mid:
+                entry = map_agg.get(mid)
+                if entry is None:
+                    entry = {
+                        "map_id": p["map_id"],
+                        "map_name": p["map_name"] or p["map_id"],
+                        "plays": 0,
+                        "samples": 0,
+                        "human_sum": 0,
+                        "peak_humans": 0,
+                    }
+                    map_agg[mid] = entry
+                if mid != prev_mid:
+                    entry["plays"] += 1
+                    prev_mid = mid
+                entry["samples"] += 1
+                entry["human_sum"] += p["human_count"]
+                if p["human_count"] > entry["peak_humans"]:
+                    entry["peak_humans"] = p["human_count"]
+
+            gm = p["gamemode"] or p["gamemode_label"]
+            if gm:
+                m_entry = mode_agg.get(gm)
+                if m_entry is None:
+                    m_entry = {
+                        "gamemode": p["gamemode"],
+                        "gamemode_label": p["gamemode_label"] or p["gamemode"],
+                        "plays": 0,
+                        "samples": 0,
+                        "human_sum": 0,
+                        "peak_humans": 0,
+                    }
+                    mode_agg[gm] = m_entry
+                run_sig = (mid, gm)
+                if run_sig != prev_run_sig:
+                    m_entry["plays"] += 1
+                    prev_run_sig = run_sig
+                m_entry["samples"] += 1
+                m_entry["human_sum"] += p["human_count"]
+                if p["human_count"] > m_entry["peak_humans"]:
+                    m_entry["peak_humans"] = p["human_count"]
 
         top_maps = [
             {
@@ -1662,6 +1744,22 @@ class RankingStore:
             )[:8]
         ]
 
+        top_modes = [
+            {
+                "gamemode": v["gamemode"],
+                "gamemode_label": v["gamemode_label"],
+                "plays": v["plays"],
+                "samples": v["samples"],
+                "avg_humans": round(v["human_sum"] / v["samples"], 1),
+                "peak_humans": v["peak_humans"],
+            }
+            for v in sorted(
+                mode_agg.values(),
+                key=lambda x: (x["plays"], x["human_sum"], x["samples"]),
+                reverse=True,
+            )[:8]
+        ]
+
         return {
             "hours": clamped_hours,
             "total_samples": len(raw_points),
@@ -1669,6 +1767,7 @@ class RankingStore:
             "avg_humans": avg_humans,
             "points": points,
             "top_maps": top_maps,
+            "top_modes": top_modes,
         }
 
     def list_known_players(self, limit: int = 150) -> list[str]:
@@ -1764,3 +1863,558 @@ class RankingStore:
         }
         self.set_panel_settings({"auto_messages": clean})
         return clean
+
+    def get_battle_records(
+        self,
+        month: str | None = None,
+        top_n: int = 3,
+        mode: str = "pvp",
+        bot_prefixes: tuple[str, ...] = ("bot_", "[bot]"),
+    ) -> dict[str, Any]:
+        """Aggregate all-time or monthly server records across persisted Battle Reports.
+
+        In `pvp` mode (default), bot kills and single-human vs bots matches are excluded so
+        distance, multi-kill, K/D, and combat records reflect genuine human-vs-human play.
+        """
+        safe_top = max(1, min(int(top_n), 10))
+        clean_month = (month or "").strip()
+        is_month_filter = len(clean_month) == 7 and clean_month[4] == "-"
+        pvp_only = str(mode or "pvp").strip().lower() != "all"
+        norm_prefixes = tuple(p.strip().lower() for p in bot_prefixes if p and p.strip())
+
+        def _is_bot_name(name: str) -> bool:
+            low = name.strip().lower()
+            return bool(low) and any(low.startswith(pref) for pref in norm_prefixes)
+
+        with self._lock, self._connect() as conn:
+            if is_month_filter:
+                rows = conn.execute(
+                    """
+                    SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
+                           duration_seconds, winning_team, us_tickets, ru_tickets,
+                           human_count, bot_count, report_json
+                    FROM battle_reports
+                    WHERE substr(created_at, 1, 7) = ?
+                    ORDER BY id DESC
+                    """,
+                    (clean_month,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
+                           duration_seconds, winning_team, us_tickets, ru_tickets,
+                           human_count, bot_count, report_json
+                    FROM battle_reports
+                    ORDER BY id DESC
+                    """
+                ).fetchall()
+
+            rivalry_rows = (
+                []
+                if is_month_filter
+                else conn.execute(
+                    """
+                    SELECT killer_name, victim_name, kills
+                    FROM player_rivalries
+                    WHERE kills >= 2
+                    ORDER BY kills DESC, killer_name ASC
+                    LIMIT ?
+                    """,
+                    (safe_top,),
+                ).fetchall()
+            )
+
+        available_months = self.get_available_report_months()
+        countries = self.get_player_countries_map()
+
+        buckets: dict[str, list[dict[str, Any]]] = {
+            "longest_kill": [],
+            "longest_headshot": [],
+            "multi_kill": [],
+            "killstreak": [],
+            "most_headshots": [],
+            "melee_kills": [],
+            "nemesis": [],
+            "highest_score": [],
+            "most_kills": [],
+            "best_kd": [],
+            "vehicle_ace": [],
+            "anti_vehicle": [],
+            "explosives": [],
+            "roadkills": [],
+            "revives": [],
+            "longest_match": [],
+            "closest_match": [],
+        }
+
+        for row in rows:
+            rep_id = int(row["id"])
+            created_at = str(row["created_at"] or "")
+            map_id = str(row["map_id"] or "")
+            map_name = str(row["map_name"] or map_id)
+            gamemode = str(row["gamemode"] or "")
+            gamemode_label = str(row["gamemode_label"] or gamemode)
+            duration = int(row["duration_seconds"] or 0)
+            winning_team = int(row["winning_team"] or 0)
+            us_tickets = int(row["us_tickets"] or 0)
+            ru_tickets = int(row["ru_tickets"] or 0)
+            human_count = int(row["human_count"] or 0)
+            bot_count = int(row["bot_count"] or 0)
+
+            # PvP records require at least 2 human players in the round
+            if pvp_only and human_count < 2:
+                continue
+
+            base_ctx = {
+                "report_id": rep_id,
+                "created_at": created_at,
+                "map_id": map_id,
+                "map_name": map_name,
+                "gamemode": gamemode,
+                "gamemode_label": gamemode_label,
+            }
+
+            # Exclude idle/abandoned server rounds (> 2 hours) from match duration records
+            if 60 <= duration <= 7200 and (not pvp_only or human_count >= 2):
+                buckets["longest_match"].append(
+                    {
+                        **base_ctx,
+                        "player_name": "",
+                        "value": duration,
+                        "sort_key": (duration, human_count, rep_id),
+                        "detail": {
+                            "us_tickets": us_tickets,
+                            "ru_tickets": ru_tickets,
+                            "winning_team": winning_team,
+                            "human_count": human_count,
+                        },
+                    }
+                )
+            if (
+                120 <= duration <= 7200
+                and winning_team in (1, 2)
+                and (us_tickets > 0 or ru_tickets > 0)
+                and (not pvp_only or human_count >= 2)
+            ):
+                diff = abs(us_tickets - ru_tickets)
+                if diff >= 1:
+                    buckets["closest_match"].append(
+                        {
+                            **base_ctx,
+                            "player_name": "",
+                            "value": diff,
+                            "sort_key": (-diff, duration, rep_id),
+                            "detail": {
+                                "us_tickets": us_tickets,
+                                "ru_tickets": ru_tickets,
+                                "winning_team": winning_team,
+                                "duration_seconds": duration,
+                            },
+                        }
+                    )
+
+            try:
+                payload = json.loads(row["report_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+
+            highlights = payload.get("highlights")
+            highlights = highlights if isinstance(highlights, dict) else {}
+
+            # Longest kill (PvP-only uses pvp_longest_kill or legacy longest_kill with non-bot victim)
+            lk = highlights.get("pvp_longest_kill") if pvp_only else highlights.get("longest_kill")
+            if pvp_only and not isinstance(lk, dict):
+                legacy_lk = highlights.get("longest_kill")
+                if isinstance(legacy_lk, dict):
+                    victim_str = str(legacy_lk.get("victim") or "").strip()
+                    if victim_str and not _is_bot_name(victim_str):
+                        lk = legacy_lk
+            lk_recorded_player = ""
+            if isinstance(lk, dict) and int(lk.get("distance_m", 0) or 0) > 0:
+                lk_dist = int(lk["distance_m"])
+                lk_name = str(lk.get("name") or "").strip()
+                raw_wpn = str(lk.get("weapon_name") or "").strip()
+                _, norm_wpn, _ = normalize_weapon(raw_wpn) if raw_wpn else ("", "", "")
+                if lk_name:
+                    lk_recorded_player = lk_name.lower()
+                    buckets["longest_kill"].append(
+                        {
+                            **base_ctx,
+                            "player_name": lk_name,
+                            "value": lk_dist,
+                            "sort_key": (lk_dist, rep_id),
+                            "detail": {
+                                "weapon_name": norm_wpn or raw_wpn,
+                                "victim": str(lk.get("victim") or ""),
+                            },
+                        }
+                    )
+
+            # Longest headshot (PvP-only uses pvp_longest_headshot or legacy with non-bot victim)
+            lhs = highlights.get("pvp_longest_headshot") if pvp_only else highlights.get("longest_headshot")
+            if pvp_only and not isinstance(lhs, dict):
+                legacy_lhs = highlights.get("longest_headshot")
+                if isinstance(legacy_lhs, dict):
+                    victim_str = str(legacy_lhs.get("victim") or "").strip()
+                    if victim_str and not _is_bot_name(victim_str):
+                        lhs = legacy_lhs
+            lhs_recorded_player = ""
+            if isinstance(lhs, dict) and int(lhs.get("distance_m", 0) or 0) > 0:
+                lhs_dist = int(lhs["distance_m"])
+                lhs_name = str(lhs.get("name") or "").strip()
+                raw_wpn = str(lhs.get("weapon_name") or "").strip()
+                _, norm_wpn, _ = normalize_weapon(raw_wpn) if raw_wpn else ("", "", "")
+                if lhs_name:
+                    lhs_recorded_player = lhs_name.lower()
+                    buckets["longest_headshot"].append(
+                        {
+                            **base_ctx,
+                            "player_name": lhs_name,
+                            "value": lhs_dist,
+                            "sort_key": (lhs_dist, rep_id),
+                            "detail": {
+                                "weapon_name": norm_wpn or raw_wpn,
+                                "victim": str(lhs.get("victim") or ""),
+                            },
+                        }
+                    )
+
+            # Nemesis in a single match (always human-vs-human)
+            nem = highlights.get("nemesis")
+            if isinstance(nem, dict) and int(nem.get("kills", 0) or 0) >= 2:
+                nem_killer = str(nem.get("killer") or nem.get("name") or "").strip()
+                nem_victim = str(nem.get("victim") or "").strip()
+                nem_kills = int(nem["kills"])
+                if nem_killer and nem_victim and not _is_bot_name(nem_killer) and not _is_bot_name(nem_victim):
+                    buckets["nemesis"].append(
+                        {
+                            **base_ctx,
+                            "player_name": nem_killer,
+                            "value": nem_kills,
+                            "sort_key": (nem_kills, rep_id),
+                            "detail": {"victim": nem_victim},
+                        }
+                    )
+
+            players_obj = payload.get("players")
+            all_players: list[dict[str, Any]] = []
+            if isinstance(players_obj, dict):
+                for team_bucket in ("us", "ru", "unassigned"):
+                    items = players_obj.get(team_bucket)
+                    if isinstance(items, list):
+                        all_players.extend(p for p in items if isinstance(p, dict))
+
+            pure_pvp_round = bot_count == 0
+            for p in all_players:
+                pname = str(p.get("name") or "").strip()
+                if not pname or _is_bot_name(pname):
+                    continue
+                pkey = pname.lower()
+                has_pvp_fields = "pvp_kills" in p
+                kills = (
+                    int(p.get("pvp_kills", 0) or 0)
+                    if (pvp_only and has_pvp_fields)
+                    else (int(p.get("kills", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                deaths = (
+                    int(p.get("pvp_deaths", 0) or 0)
+                    if (pvp_only and has_pvp_fields)
+                    else int(p.get("deaths", 0) or 0)
+                )
+                score = int(p.get("score", 0) or 0)
+                # headshots and best_streak have always been tracked strictly human-vs-human
+                headshots = int(p.get("headshots", 0) or 0)
+                streak = int(p.get("best_streak", 0) or 0)
+                mk = (
+                    int(p.get("pvp_best_multikill", 0) or 0)
+                    if (pvp_only and "pvp_best_multikill" in p)
+                    else (int(p.get("best_multikill", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                melee = (
+                    int(p.get("pvp_melee_kills", 0) or 0)
+                    if (pvp_only and "pvp_melee_kills" in p)
+                    else (int(p.get("melee_kills", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                expl = (
+                    int(p.get("pvp_explosive_kills", 0) or 0)
+                    if (pvp_only and "pvp_explosive_kills" in p)
+                    else (int(p.get("explosive_kills", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                revives = (
+                    int(p.get("pvp_revives", 0) or 0)
+                    if (pvp_only and "pvp_revives" in p)
+                    else (int(p.get("revives", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                roadkills = (
+                    int(p.get("pvp_roadkills", 0) or 0)
+                    if (pvp_only and "pvp_roadkills" in p)
+                    else (int(p.get("roadkills", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                v_kills = (
+                    int(p.get("pvp_vehicle_kills", 0) or 0)
+                    if (pvp_only and "pvp_vehicle_kills" in p)
+                    else (int(p.get("vehicle_kills", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                av_kills = (
+                    int(p.get("pvp_vehicle_victim_kills", 0) or 0)
+                    if (pvp_only and "pvp_vehicle_victim_kills" in p)
+                    else (int(p.get("vehicle_victim_kills", 0) or 0) if (not pvp_only or pure_pvp_round) else 0)
+                )
+                p_lk = (
+                    int(p.get("pvp_longest_kill_m", 0) or 0)
+                    if pvp_only
+                    else int(p.get("longest_kill_m", 0) or 0)
+                )
+                p_lhs = (
+                    int(p.get("pvp_longest_hs_m", 0) or 0)
+                    if pvp_only
+                    else int(p.get("longest_hs_m", 0) or 0)
+                )
+
+                if p_lk > 0 and pkey != lk_recorded_player:
+                    buckets["longest_kill"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": p_lk,
+                            "sort_key": (p_lk, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if p_lhs > 0 and pkey != lhs_recorded_player:
+                    buckets["longest_headshot"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": p_lhs,
+                            "sort_key": (p_lhs, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if mk >= 2:
+                    buckets["multi_kill"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": mk,
+                            "sort_key": (mk, kills, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if streak >= 3:
+                    buckets["killstreak"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": streak,
+                            "sort_key": (streak, kills, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if headshots >= 1:
+                    buckets["most_headshots"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": headshots,
+                            "sort_key": (headshots, kills, rep_id),
+                            "detail": {"kills": kills},
+                        }
+                    )
+                if melee >= 1:
+                    buckets["melee_kills"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": melee,
+                            "sort_key": (melee, kills, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if score > 0 and (not pvp_only or pure_pvp_round or kills > 0):
+                    buckets["highest_score"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": score,
+                            "sort_key": (score, kills, rep_id),
+                            "detail": {"kills": kills, "deaths": deaths},
+                        }
+                    )
+                if kills > 0:
+                    buckets["most_kills"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": kills,
+                            "sort_key": (kills, score, rep_id),
+                            "detail": {"deaths": deaths, "score": score},
+                        }
+                    )
+                min_kd_kills = 5 if pvp_only else 10
+                if kills >= min_kd_kills:
+                    kd = round(kills / max(1, deaths), 2)
+                    buckets["best_kd"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": kd,
+                            "sort_key": (kd, kills, score, rep_id),
+                            "detail": {"kills": kills, "deaths": deaths},
+                        }
+                    )
+                if v_kills > 0:
+                    raw_v = str(
+                        (p.get("pvp_top_vehicle_name") if pvp_only else p.get("top_vehicle_name"))
+                        or p.get("top_vehicle_name")
+                        or ""
+                    ).strip()
+                    _, norm_v, _ = normalize_weapon(raw_v) if raw_v else ("", "", "")
+                    buckets["vehicle_ace"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": v_kills,
+                            "sort_key": (v_kills, score, rep_id),
+                            "detail": {"vehicle_name": norm_v or raw_v},
+                        }
+                    )
+                if av_kills > 0:
+                    buckets["anti_vehicle"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": av_kills,
+                            "sort_key": (av_kills, score, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if expl > 0:
+                    buckets["explosives"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": expl,
+                            "sort_key": (expl, score, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if roadkills > 0:
+                    buckets["roadkills"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": roadkills,
+                            "sort_key": (roadkills, score, rep_id),
+                            "detail": {},
+                        }
+                    )
+                if revives > 0:
+                    buckets["revives"].append(
+                        {
+                            **base_ctx,
+                            "player_name": pname,
+                            "value": revives,
+                            "sort_key": (revives, score, rep_id),
+                            "detail": {},
+                        }
+                    )
+
+        record_defs: list[tuple[str, str, str, bool]] = [
+            # (record_id, group, unit, dedupe_by_player)
+            ("longest_kill", "precision", "m", True),
+            ("longest_headshot", "precision", "m", True),
+            ("multi_kill", "precision", "x", True),
+            ("killstreak", "precision", "kills", True),
+            ("most_headshots", "precision", "hs", True),
+            ("melee_kills", "precision", "tags", True),
+            ("nemesis", "precision", "kills", True),
+            ("highest_score", "performance", "pts", True),
+            ("most_kills", "performance", "kills", True),
+            ("best_kd", "performance", "kd", True),
+            ("vehicle_ace", "vehicles_support", "kills", True),
+            ("anti_vehicle", "vehicles_support", "kills", True),
+            ("explosives", "vehicles_support", "kills", True),
+            ("roadkills", "vehicles_support", "kills", True),
+            ("revives", "vehicles_support", "revives", True),
+            ("longest_match", "matches", "s", False),
+            ("closest_match", "matches", "tickets", False),
+        ]
+
+        records: list[dict[str, Any]] = []
+        for rec_id, group, unit, dedupe_player in record_defs:
+            cands = buckets.get(rec_id, [])
+            if not cands:
+                continue
+            cands.sort(key=lambda x: x["sort_key"], reverse=True)
+            picked: list[dict[str, Any]] = []
+            seen_players: set[str] = set()
+            for item in cands:
+                pkey = str(item.get("player_name") or "").strip().lower()
+                if dedupe_player and pkey:
+                    if pkey in seen_players:
+                        continue
+                    seen_players.add(pkey)
+                clean_item = {
+                    "player_name": item["player_name"],
+                    "country_code": countries.get(pkey, "") if pkey else "",
+                    "value": item["value"],
+                    "detail": item["detail"],
+                    "report_id": item["report_id"],
+                    "created_at": item["created_at"],
+                    "map_id": item["map_id"],
+                    "map_name": item["map_name"],
+                    "gamemode": item["gamemode"],
+                    "gamemode_label": item["gamemode_label"],
+                }
+                picked.append(clean_item)
+                if len(picked) >= safe_top:
+                    break
+
+            if picked:
+                records.append(
+                    {
+                        "id": rec_id,
+                        "group": group,
+                        "unit": unit,
+                        "holder": picked[0],
+                        "runners_up": picked[1:],
+                    }
+                )
+
+        if rivalry_rows:
+            r_entries = [
+                {
+                    "player_name": str(r["killer_name"]),
+                    "country_code": countries.get(str(r["killer_name"]).strip().lower(), ""),
+                    "value": int(r["kills"]),
+                    "detail": {"victim": str(r["victim_name"])},
+                    "report_id": None,
+                    "created_at": "",
+                    "map_id": "",
+                    "map_name": "",
+                    "gamemode": "",
+                    "gamemode_label": "",
+                }
+                for r in rivalry_rows
+            ]
+            records.append(
+                {
+                    "id": "all_time_rivalry",
+                    "group": "matches",
+                    "unit": "kills",
+                    "holder": r_entries[0],
+                    "runners_up": r_entries[1:],
+                }
+            )
+
+        return {
+            "mode": "pvp" if pvp_only else "all",
+            "month": clean_month if is_month_filter else None,
+            "available_months": available_months,
+            "total_reports_analyzed": len(rows),
+            "records": records,
+        }

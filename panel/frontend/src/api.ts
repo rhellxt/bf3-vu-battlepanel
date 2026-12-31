@@ -7,6 +7,7 @@ import type {
   AuthState,
   AutoMessagesResponse,
   BanEntry,
+  BattleRecordsResponse,
   BattleReportDetail,
   BattleReportSummary,
   FunBotsConfigResponse,
@@ -71,6 +72,12 @@ export const api = {
     request<BattleReportDetail>(`/api/reports/${reportId}`),
   getArsenal: (mode: 'all' | 'pvp' = 'all') =>
     request<ArsenalResponse>(`/api/arsenal?mode=${mode}`),
+  getRecords: (opts?: { month?: string; mode?: 'pvp' | 'all' }) => {
+    const params = new URLSearchParams()
+    params.set('mode', opts?.mode ?? 'pvp')
+    if (opts?.month) params.set('month', opts.month)
+    return request<BattleRecordsResponse>(`/api/records?${params.toString()}`)
+  },
   getLiveFeed: (killLimit = 25, chatLimit = 30) =>
     request<LiveFeedResponse>(`/api/live-feed?kill_limit=${killLimit}&chat_limit=${chatLimit}`),
   getMapsCatalog: () => request<MapsCatalogResponse>('/api/maps/catalog'),
@@ -224,7 +231,13 @@ export const api = {
     website_url?: string
     sync_server_name?: boolean
   }) =>
-    request<{ ok: boolean; synced_rcon: boolean; synced_startup: boolean }>(
+    request<{
+      ok: boolean
+      synced_rcon: boolean
+      synced_startup: boolean
+      synced_pelican?: boolean
+      pelican_error?: string | null
+    }>(
       '/api/admin/panel-settings',
       {
         method: 'PUT',
@@ -267,6 +280,7 @@ export const api = {
       server_description: string
       rules: string[]
       maps: Record<string, string[]>
+      hold_seconds: number
       panel_rules: string[]
       cdn_base_url: string
     }>('/api/admin/vu-loading'),
@@ -274,11 +288,13 @@ export const api = {
     server_description?: string
     rules: string[]
     maps: Record<string, string[]>
+    hold_seconds?: number
   }) =>
     request<{
       ok: boolean
       rules: string[]
       maps: Record<string, string[]>
+      hold_seconds: number
       synced_rcon: boolean
       synced_file: boolean
       synced_description: boolean

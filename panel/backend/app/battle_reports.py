@@ -89,6 +89,8 @@ def build_and_save_battle_report(
     enriched: list[dict[str, Any]] = []
     longest_kill_best: dict[str, Any] | None = None
     longest_hs_best: dict[str, Any] | None = None
+    pvp_longest_kill_best: dict[str, Any] | None = None
+    pvp_longest_hs_best: dict[str, Any] | None = None
     round_vehicle_totals: dict[str, dict[str, Any]] = {}
     per_player_vehicles: list[tuple[str, dict[str, dict[str, int]]]] = []
 
@@ -104,6 +106,9 @@ def build_and_save_battle_report(
         player_vehicle_kills = 0
         player_top_vehicle_name = ""
         player_top_vehicle_kills = 0
+        player_pvp_vehicle_kills = 0
+        player_pvp_top_vehicle_name = ""
+        player_pvp_top_vehicle_kills = 0
         if isinstance(raw_vehicles, dict) and raw_vehicles:
             player_v_map: dict[str, dict[str, int]] = {}
             for raw_v_code, raw_v_stat in raw_vehicles.items():
@@ -132,6 +137,11 @@ def build_and_save_battle_report(
                 if vk > player_top_vehicle_kills:
                     player_top_vehicle_kills = vk
                     player_top_vehicle_name = vname
+                if vpvp > 0:
+                    player_pvp_vehicle_kills += vpvp
+                    if vpvp > player_pvp_top_vehicle_kills:
+                        player_pvp_top_vehicle_kills = vpvp
+                        player_pvp_top_vehicle_name = vname
                 bucket = round_vehicle_totals.setdefault(
                     vid,
                     {
@@ -182,9 +192,37 @@ def build_and_save_battle_report(
                     "victim": str(vt.get("longest_hs_victim") or ""),
                 }
 
+        pvp_longest_m = max(0, int(vt.get("pvp_longest_kill_m", 0) or 0))
+        if pvp_longest_m > 0:
+            raw_pvp_wpn = str(vt.get("pvp_longest_kill_weapon") or "")
+            _, pvp_wpn_name, _ = normalize_weapon(raw_pvp_wpn) if raw_pvp_wpn else ("", "", "")
+            if pvp_longest_kill_best is None or pvp_longest_m > pvp_longest_kill_best["distance_m"]:
+                pvp_longest_kill_best = {
+                    "name": name,
+                    "distance_m": pvp_longest_m,
+                    "weapon_name": pvp_wpn_name or raw_pvp_wpn,
+                    "victim": str(vt.get("pvp_longest_kill_victim") or ""),
+                }
+
+        pvp_longest_hs_m = max(0, int(vt.get("pvp_longest_hs_m", 0) or 0))
+        if pvp_longest_hs_m > 0:
+            raw_pvp_hs_wpn = str(vt.get("pvp_longest_hs_weapon") or "")
+            _, pvp_hs_wpn_name, _ = normalize_weapon(raw_pvp_hs_wpn) if raw_pvp_hs_wpn else ("", "", "")
+            if pvp_longest_hs_best is None or pvp_longest_hs_m > pvp_longest_hs_best["distance_m"]:
+                pvp_longest_hs_best = {
+                    "name": name,
+                    "distance_m": pvp_longest_hs_m,
+                    "weapon_name": pvp_hs_wpn_name or raw_pvp_hs_wpn,
+                    "victim": str(vt.get("pvp_longest_hs_victim") or ""),
+                }
+
         best_multikill = max(
             int(ks.get("best_multikill", 0) or 0),
             max(0, int(vt.get("best_multikill", 0) or 0)),
+        )
+        pvp_best_multikill = max(
+            int(ks.get("pvp_best_multikill", 0) or 0),
+            max(0, int(vt.get("pvp_best_multikill", 0) or 0)),
         )
 
         enriched.append(
@@ -195,20 +233,32 @@ def build_and_save_battle_report(
                 "squad_name": str(p.get("squad_name") or squad_display_name(squad_id)),
                 "kills": int(p.get("kills", 0)),
                 "deaths": int(p.get("deaths", 0)),
+                "pvp_kills": int(ks.get("pvp_kills", 0) or 0),
+                "pvp_deaths": int(ks.get("pvp_deaths", 0) or 0),
                 "score": int(p.get("score", 0)),
                 "ping": int(p.get("ping", 0)),
                 "headshots": int(ks.get("headshots", 0)),
                 "best_streak": int(ks.get("best_streak", 0)),
                 "melee_kills": int(ks.get("melee_kills", 0)),
+                "pvp_melee_kills": int(ks.get("pvp_melee_kills", 0) or 0),
                 "explosive_kills": int(ks.get("explosive_kills", 0)),
+                "pvp_explosive_kills": int(ks.get("pvp_explosive_kills", 0) or 0),
                 "best_multikill": best_multikill,
+                "pvp_best_multikill": pvp_best_multikill,
                 "revives": max(0, int(vt.get("revives", 0) or 0)),
+                "pvp_revives": max(0, int(vt.get("pvp_revives", 0) or 0)),
                 "roadkills": max(0, int(vt.get("roadkills", 0) or 0)),
+                "pvp_roadkills": max(0, int(vt.get("pvp_roadkills", 0) or 0)),
                 "longest_kill_m": longest_m,
+                "pvp_longest_kill_m": pvp_longest_m,
                 "longest_hs_m": longest_hs_m,
+                "pvp_longest_hs_m": pvp_longest_hs_m,
                 "vehicle_victim_kills": max(0, int(vt.get("vehicle_victim_kills", 0) or 0)),
+                "pvp_vehicle_victim_kills": max(0, int(vt.get("pvp_vehicle_victim_kills", 0) or 0)),
                 "vehicle_kills": player_vehicle_kills,
+                "pvp_vehicle_kills": player_pvp_vehicle_kills,
                 "top_vehicle_name": player_top_vehicle_name,
+                "pvp_top_vehicle_name": player_pvp_top_vehicle_name,
                 "objectives": max(0, int(vt.get("objectives", 0) or 0)),
                 "kit": str(vt.get("kit") or ""),
             }
@@ -371,6 +421,8 @@ def build_and_save_battle_report(
         ),
         "longest_kill": longest_kill_best,
         "longest_headshot": longest_hs_best,
+        "pvp_longest_kill": pvp_longest_kill_best,
+        "pvp_longest_headshot": pvp_longest_hs_best,
         "vehicle_ace": (
             {
                 "name": top_vehicle_ace["name"],

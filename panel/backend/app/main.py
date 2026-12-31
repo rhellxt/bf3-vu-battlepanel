@@ -54,6 +54,7 @@ from .startup_sync import sync_startup_vars
 from .vu_loading import (
     VU_LOADING_CDN_BASE,
     read_vu_loading_config,
+    read_vu_loading_hold_seconds,
     write_vu_loading_config,
 )
 
@@ -158,6 +159,7 @@ FUNBOTS_CONFIG_KEYS: list[str] = [
     "SpawnMode",
     "InitNumberOfBots",
     "NewBotsPerNewPlayer",
+    "AdditionalBotSpawnDelay",
     "BotWeapon",
     "BotKit",
     "DefendObjectives",
@@ -403,6 +405,7 @@ class VuLoadingUpdateRequest(BaseModel):
     server_description: str | None = Field(default=None, max_length=256)
     rules: list[str] = Field(default_factory=list, max_length=50)
     maps: dict[str, list[str]] = Field(default_factory=dict)
+    hold_seconds: float = Field(default=0.0, ge=0.0, le=30.0)
 
 
 class VuLoadingImageUploadRequest(BaseModel):
@@ -573,6 +576,19 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.get("/api/arsenal")
     def get_arsenal(mode: str = "all") -> dict[str, Any]:
         return store.get_arsenal_leaderboard(mode=mode, top_players_per_weapon=10)
+
+    @app.get("/api/records")
+    def get_records(month: str | None = None, mode: str = "pvp", top: int = 3) -> dict[str, Any]:
+        clean_month = (month or "").strip() or None
+        if clean_month and (len(clean_month) != 7 or clean_month[4] != "-"):
+            clean_month = None
+        clean_mode = "all" if str(mode or "pvp").strip().lower() == "all" else "pvp"
+        return store.get_battle_records(
+            month=clean_month,
+            top_n=top,
+            mode=clean_mode,
+            bot_prefixes=cfg.bot_prefixes,
+        )
 
     # --- Auth endpoints ---
 
@@ -1070,6 +1086,12 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 if banner_exists
                 else None,
                 "live_url": live_data["vars"].get("vu.ServerBanner", ""),
+                "version": int(panel_overrides.get("server_banner_version") or (1 if banner_exists else 0)),
+                "url": (
+                    f"/server-banner{int(panel_overrides.get('server_banner_version') or 1)}.jpg"
+                    if int(panel_overrides.get("server_banner_version") or (1 if banner_exists else 0)) >= 2
+                    else "/server-banner.jpg"
+                ),
             },
         }
 
@@ -1216,6 +1238,8 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         saved = store.set_panel_settings(updates)
         synced_rcon = False
         synced_startup = False
+        synced_pelican = False
+        pelican_error: str | None = None
         new_server_name: str | None = None
         if body.server_name is not None and body.server_name.strip():
             new_server_name = body.server_name.strip()
@@ -1226,11 +1250,31 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             run_rcon_or_502("vars.serverName", new_server_name)
             synced_rcon = True
             synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vars.serverName": new_server_name})
+            if cfg.pelican_url and cfg.pelican_api_key and cfg.pelican_server_id:
+                pelican_var_url = (
+                    f"{cfg.pelican_url}/api/client/servers/{cfg.pelican_server_id}/startup/variable"
+                )
+                req = urllib.request.Request(
+                    pelican_var_url,
+                    data=json.dumps({"key": "SERVER_NAME", "value": new_server_name}).encode("utf-8"),
+                    method="PUT",
+                    headers={
+                        "Authorization": f"Bearer {cfg.pelican_api_key}",
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=8) as resp:
+                        synced_pelican = 200 <= int(resp.status) < 300
+                except Exception as exc:
+                    pelican_error = str(exc)
+                    logger.warning("Failed to sync SERVER_NAME to Pelican Panel: %s", exc)
 
         store.log_admin_action(
             admin,
             "panel.settings",
-            f"keys={sorted(updates.keys())} server_name_updated={synced_rcon} startup_sync={synced_startup}",
+            f"keys={sorted(updates.keys())} server_name_updated={synced_rcon} startup_sync={synced_startup} pelican_sync={synced_pelican}",
         )
         collector.poll_once()
         return {
@@ -1238,10 +1282,14 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "saved": saved,
             "synced_rcon": synced_rcon,
             "synced_startup": synced_startup,
+            "synced_pelican": synced_pelican,
+            "pelican_error": pelican_error,
         }
 
     @app.api_route("/server-banner.jpg", methods=["GET", "HEAD"])
-    def get_server_banner() -> Response:
+    @app.api_route("/server-banner{version:int}.jpg", methods=["GET", "HEAD"])
+    def get_server_banner(version: int | None = None) -> Response:
+        _ = version
         if not os.path.isfile(banner_file_path):
             raise HTTPException(status_code=404, detail="Server banner not configured")
         return FileResponse(
@@ -1276,6 +1324,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         rcon_bridge = False
         rcon_rules: list[str] | None = None
         rcon_maps: dict[str, list[str]] | None = None
+        rcon_hold_seconds: float | None = None
 
         try:
             res_list = rcon.execute("modList.List")
@@ -1314,12 +1363,19 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                                 urls = [str(u).strip() for u in mv if str(u).strip()]
                                 if urls:
                                     rcon_maps[str(mk)] = urls
+                    if parsed.get("hold_seconds") is not None:
+                        try:
+                            rcon_hold_seconds = max(0.0, min(30.0, round(float(parsed["hold_seconds"]), 1)))
+                        except (TypeError, ValueError):
+                            pass
         except (RconError, ValueError, TypeError):
             pass
 
         file_exists, file_rules, file_maps = read_vu_loading_config(cfg.startup_txt_path)
+        file_hold_seconds = read_vu_loading_hold_seconds(cfg.startup_txt_path)
         rules = rcon_rules if rcon_rules is not None else file_rules
         maps = rcon_maps if rcon_maps is not None else file_maps
+        hold_seconds = rcon_hold_seconds if rcon_hold_seconds is not None else file_hold_seconds
 
         panel_overrides = store.get_panel_settings()
         panel_rules = (
@@ -1337,6 +1393,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "server_description": server_description,
             "rules": rules,
             "maps": maps,
+            "hold_seconds": hold_seconds,
             "panel_rules": [str(r) for r in panel_rules if str(r).strip()],
             "cdn_base_url": VU_LOADING_CDN_BASE,
         }
@@ -1376,9 +1433,13 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 pass
             synced_startup = sync_startup_vars(cfg.startup_txt_path, {"vars.serverDescription": desc_clean})
 
+        clean_hold = max(0.0, min(30.0, round(float(body.hold_seconds or 0.0), 1)))
         synced_rcon = False
         rcon_error: str | None = None
-        payload_json = json.dumps({"rules": clean_rules, "maps": clean_maps}, ensure_ascii=False)
+        payload_json = json.dumps(
+            {"rules": clean_rules, "maps": clean_maps, "hold_seconds": clean_hold},
+            ensure_ascii=False,
+        )
         try:
             resp = rcon.execute("vuloading.setConfig", payload_json)
             if resp and resp[0] == "OK":
@@ -1388,17 +1449,23 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         except RconError as exc:
             rcon_error = str(exc)
 
-        synced_file = write_vu_loading_config(cfg.startup_txt_path, clean_rules, clean_maps)
+        synced_file = write_vu_loading_config(
+            cfg.startup_txt_path,
+            clean_rules,
+            clean_maps,
+            hold_seconds=clean_hold,
+        )
 
         store.log_admin_action(
             admin,
             "vuloading.update",
-            f"rules={len(clean_rules)} maps={len(clean_maps)} rcon={synced_rcon} file={synced_file}",
+            f"rules={len(clean_rules)} maps={len(clean_maps)} hold={clean_hold}s rcon={synced_rcon} file={synced_file}",
         )
         return {
             "ok": True,
             "rules": clean_rules,
             "maps": clean_maps,
+            "hold_seconds": clean_hold,
             "synced_rcon": synced_rcon,
             "synced_file": synced_file,
             "synced_description": synced_description,
@@ -1508,23 +1575,36 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 detail="Banner must be a valid JPEG (.jpg) image (VU requirement)",
             )
 
+        had_existing = os.path.isfile(banner_file_path)
         os.makedirs(os.path.dirname(banner_file_path), exist_ok=True)
         tmp_path = f"{banner_file_path}.tmp"
         with open(tmp_path, "wb") as fh:
             fh.write(image_bytes)
         os.replace(tmp_path, banner_file_path)
 
+        prev_ver = int(store.get_panel_settings().get("server_banner_version") or (1 if had_existing else 0))
+        next_ver = prev_ver + 1
+        store.set_panel_settings({"server_banner_version": next_ver})
+        banner_filename = f"server-banner{next_ver}.jpg" if next_ver >= 2 else "server-banner.jpg"
+
         banner_url = (body.public_url or "").strip()
-        if banner_url and not (
-            (banner_url.startswith("http://") or banner_url.startswith("https://"))
-            and banner_url.lower().endswith(".jpg")
-        ):
+        if banner_url and (banner_url.startswith("http://") or banner_url.startswith("https://")):
+            if re.search(r"/server-banner\d*\.jpg$", banner_url, flags=re.IGNORECASE):
+                banner_url = re.sub(
+                    r"/server-banner\d*\.jpg$",
+                    f"/{banner_filename}",
+                    banner_url,
+                    flags=re.IGNORECASE,
+                )
+            elif not banner_url.lower().endswith(".jpg"):
+                banner_url = ""
+        else:
             banner_url = ""
         if not banner_url:
             proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
             host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
             if host:
-                banner_url = f"{proto}://{host}/server-banner.jpg"
+                banner_url = f"{proto}://{host}/{banner_filename}"
 
         synced_rcon = False
         synced_startup = False
@@ -1543,10 +1623,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         store.log_admin_action(
             admin,
             "server.banner.upload",
-            f"bytes={len(image_bytes)} rcon={synced_rcon} startup={synced_startup}",
+            f"v={next_ver} bytes={len(image_bytes)} rcon={synced_rcon} startup={synced_startup}",
         )
         return {
             "ok": True,
+            "version": next_ver,
             "size_bytes": len(image_bytes),
             "banner_url": banner_url,
             "synced_rcon": synced_rcon,

@@ -70,6 +70,8 @@ class ServerCollector:
         self._last_auto_msg_monotonic: float = 0.0
         self._last_auto_msg_iso: str | None = None
         self._auto_msg_index: int = 0
+        self._prev_human_count: int | None = None
+        self._last_idle_restart_monotonic: float = 0.0
 
     def set_last_report_time_provider(self, provider: Callable[[], float]) -> None:
         self._last_report_time_provider = provider
@@ -209,6 +211,7 @@ class ServerCollector:
                 )
             p["country_code"] = resolved or stored_countries.get(p_key, "")
 
+        self._maybe_restart_idle_round(server, len(humans), now)
         self._accumulate_monthly_stats(server, humans, now, bot_count=len(bots))
         self._maybe_record_activity(server, len(humans), len(bots), now)
         self._maybe_send_auto_message(len(humans), now)
@@ -308,7 +311,7 @@ class ServerCollector:
 
         current_keys: set[str] = set()
         for p in humans:
-            key = (p.get("guid") or p["name"]).strip().lower()
+            key = str(p.get("name") or "").strip().lower()
             if not key:
                 continue
             current_keys.add(key)
@@ -369,6 +372,32 @@ class ServerCollector:
 
         if now - self._last_rank_flush >= self._settings.rank_flush_interval_seconds:
             self._last_rank_flush = now
+
+    def _maybe_restart_idle_round(
+        self,
+        server: dict[str, Any],
+        human_count: int,
+        now: float,
+    ) -> None:
+        """Reset an idle round when the first human joins after the server sat empty."""
+        prev_humans = self._prev_human_count
+        self._prev_human_count = human_count
+        if prev_humans != 0 or human_count <= 0:
+            return
+        round_time = int(server.get("round_time_seconds") or 0)
+        if round_time < 90:
+            return
+        if self._last_idle_restart_monotonic > 0.0 and (now - self._last_idle_restart_monotonic) < 60.0:
+            return
+        self._last_idle_restart_monotonic = now
+        try:
+            self._rcon.execute("mapList.restartRound")
+            logger.info(
+                "First human joined idle round (%ds elapsed); triggered mapList.restartRound to reset round timer",
+                round_time,
+            )
+        except RconError as exc:
+            logger.warning("Failed to auto-restart idle round: %s", exc)
 
     def _maybe_record_activity(
         self,

@@ -53,6 +53,7 @@ class RconEventListener:
         self._lock = threading.Lock()
         self._streaks: dict[str, int] = {}
         self._multikill_window: dict[str, tuple[float, int]] = {}
+        self._pvp_multikill_window: dict[str, tuple[float, int]] = {}
         self._round_player_stats: dict[str, dict[str, int]] = {}
         self._round_weapons: dict[str, dict[str, Any]] = {}
         self._round_rivalries: dict[tuple[str, str], dict[str, Any]] = {}
@@ -103,6 +104,7 @@ class RconEventListener:
         with self._lock:
             self._streaks.clear()
             self._multikill_window.clear()
+            self._pvp_multikill_window.clear()
             self._round_player_stats.clear()
             self._round_weapons.clear()
             self._round_rivalries.clear()
@@ -180,6 +182,7 @@ class RconEventListener:
                 round_rivalries = [dict(v) for v in self._round_rivalries.values()]
                 self._streaks.clear()
                 self._multikill_window.clear()
+                self._pvp_multikill_window.clear()
                 self._round_player_stats.clear()
                 self._round_weapons.clear()
                 self._round_rivalries.clear()
@@ -267,23 +270,46 @@ class RconEventListener:
                 map_name=cur_map_name,
             )
             with self._lock:
-                if killer and not killer_is_bot and killer.lower() != victim.lower():
-                    k_key = killer.lower()
-                    ps = self._round_player_stats.setdefault(
-                        k_key,
+                def _ensure_ps(p_key: str) -> dict[str, int]:
+                    return self._round_player_stats.setdefault(
+                        p_key,
                         {
                             "headshots": 0,
                             "best_streak": 0,
                             "melee_kills": 0,
                             "explosive_kills": 0,
                             "best_multikill": 0,
+                            "pvp_kills": 0,
+                            "pvp_deaths": 0,
+                            "pvp_melee_kills": 0,
+                            "pvp_explosive_kills": 0,
+                            "pvp_best_multikill": 0,
                         },
                     )
+
+                if victim and not victim_is_bot and not killer_is_bot and killer and killer.lower() != victim.lower():
+                    _ensure_ps(victim.lower())["pvp_deaths"] += 1
+
+                if killer and not killer_is_bot and killer.lower() != victim.lower():
+                    k_key = killer.lower()
+                    ps = _ensure_ps(k_key)
+                    now_ts = time.monotonic()
+
                     if not victim_is_bot:
+                        ps["pvp_kills"] += 1
                         if headshot:
                             ps["headshots"] += 1
                         if killer_streak > ps["best_streak"]:
                             ps["best_streak"] = killer_streak
+                        if entry["weapon_category"] == "Melee":
+                            ps["pvp_melee_kills"] += 1
+                        elif entry["weapon_category"] == "Explosive":
+                            ps["pvp_explosive_kills"] += 1
+                        prev_pvp_ts, prev_pvp_mk = self._pvp_multikill_window.get(k_key, (0.0, 0))
+                        cur_pvp_mk = (prev_pvp_mk + 1) if (now_ts - prev_pvp_ts) <= 5.0 else 1
+                        self._pvp_multikill_window[k_key] = (now_ts, cur_pvp_mk)
+                        if cur_pvp_mk > ps["pvp_best_multikill"]:
+                            ps["pvp_best_multikill"] = cur_pvp_mk
                         r_key = (k_key, victim.lower())
                         rv = self._round_rivalries.setdefault(
                             r_key, {"killer": killer, "victim": victim, "kills": 0}
@@ -295,7 +321,6 @@ class RconEventListener:
                     elif entry["weapon_category"] == "Explosive":
                         ps["explosive_kills"] += 1
 
-                    now_ts = time.monotonic()
                     prev_ts, prev_mk = self._multikill_window.get(k_key, (0.0, 0))
                     cur_mk = (prev_mk + 1) if (now_ts - prev_ts) <= 5.0 else 1
                     self._multikill_window[k_key] = (now_ts, cur_mk)

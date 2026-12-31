@@ -5,6 +5,7 @@ import { AdminBar } from './components/AdminBar'
 import { AdminSettingsPanel } from './components/AdminSettingsPanel'
 import { ArsenalView } from './components/ArsenalView'
 import { BattleReportsView } from './components/BattleReportsView'
+import { RecordsView } from './components/RecordsView'
 import { GuideView } from './components/GuideView'
 import { HallOfFameCard } from './components/HallOfFameCard'
 import { Header } from './components/Header'
@@ -98,6 +99,7 @@ export default function App() {
             ranking: 'Ranking Mensal',
             arsenal: 'Arsenal',
             reports: 'Battle Reports',
+            records: 'Recordes',
             rules: 'Regras & Info',
             guide: 'Guia: Como Jogar',
             admin: 'Painel Admin',
@@ -107,6 +109,7 @@ export default function App() {
             ranking: 'Monthly Ranking',
             arsenal: 'Arsenal',
             reports: 'Battle Reports',
+            records: 'Records',
             rules: 'Rules & Info',
             guide: 'How to Play',
             admin: 'Admin Panel',
@@ -166,6 +169,9 @@ export default function App() {
   }, [activeTab, selectedReportId, selectedRankingMonth])
 
   const handleSelectReport = useCallback((id: number | null) => {
+    if (id !== null) {
+      setActiveTab('reports')
+    }
     setSelectedReportId(id)
     navigateToPath(buildPath({ tab: 'reports', reportId: id }))
   }, [])
@@ -481,6 +487,14 @@ export default function App() {
             selectedReportId={selectedReportId}
             onSelectReport={handleSelectReport}
             onSelectPlayer={handleOpenPlayer}
+          />
+        )}
+
+        {activeTab === 'records' && (
+          <RecordsView
+            locale={locale}
+            onSelectPlayer={handleOpenPlayer}
+            onOpenReport={handleSelectReport}
           />
         )}
 

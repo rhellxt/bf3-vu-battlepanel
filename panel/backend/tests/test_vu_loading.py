@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.vu_loading import (
     parse_vu_loading_config,
+    parse_vu_loading_hold_seconds,
     read_vu_loading_config,
+    read_vu_loading_hold_seconds,
     render_vu_loading_config,
     write_vu_loading_config,
 )
@@ -90,10 +92,11 @@ CONFIG = {
         ]
     }
 
-    rendered = render_vu_loading_config(rules, maps)
+    rendered = render_vu_loading_config(rules, maps, hold_seconds=5)
     rules2, maps2 = parse_vu_loading_config(rendered)
     assert rules2 == rules
     assert maps2 == maps
+    assert parse_vu_loading_hold_seconds(rendered) == 5.0
 
 
 def test_read_and_write_config_on_disk(tmp_path: Path) -> None:
@@ -107,6 +110,7 @@ def test_read_and_write_config_on_disk(tmp_path: Path) -> None:
         settings.startup_txt_path,
         ["Regra 1", "Regra 2"],
         {"MP_Subway": ["https://example.com/metro.jpg"]},
+        hold_seconds=6.5,
     )
     assert ok is True
 
@@ -114,6 +118,7 @@ def test_read_and_write_config_on_disk(tmp_path: Path) -> None:
     assert exists2 is True
     assert rules2 == ["Regra 1", "Regra 2"]
     assert maps2 == {"MP_Subway": ["https://example.com/metro.jpg"]}
+    assert read_vu_loading_hold_seconds(settings.startup_txt_path) == 6.5
 
 
 def test_vu_loading_api_endpoints(tmp_path: Path) -> None:
@@ -135,7 +140,7 @@ def test_vu_loading_api_endpoints(tmp_path: Path) -> None:
         if cmd == "vars.serverDescription":
             return ["OK", "Bem-vindo ao servidor"]
         if cmd == "vuloading.getConfig":
-            return ["OK", '{"rules":["Regra RCON"],"maps":{}}']
+            return ["OK", '{"rules":["Regra RCON"],"maps":{},"hold_seconds":5}']
         if cmd == "vuloading.setConfig":
             return ["OK"]
         return ["OK"]
@@ -150,6 +155,7 @@ def test_vu_loading_api_endpoints(tmp_path: Path) -> None:
         assert body["file_sync_enabled"] is True
         assert body["server_description"] == "Bem-vindo ao servidor"
         assert body["rules"] == ["Regra RCON"]
+        assert body["hold_seconds"] == 5.0
         assert body["panel_rules"] == ["Panel Rule 1", "Panel Rule 2"]
 
         upd = client.put(
@@ -160,6 +166,7 @@ def test_vu_loading_api_endpoints(tmp_path: Path) -> None:
                 "maps": {
                     "MP_001": ["https://example.com/bazaar.jpg", "invalid-url"],
                 },
+                "hold_seconds": 7,
             },
         )
         assert upd.status_code == 200
@@ -168,6 +175,7 @@ def test_vu_loading_api_endpoints(tmp_path: Path) -> None:
         assert ubody["synced_file"] is True
         assert ubody["synced_description"] is True
         assert ubody["synced_startup"] is True
+        assert ubody["hold_seconds"] == 7.0
         assert ubody["maps"] == {"MP_001": ["https://example.com/bazaar.jpg"]}
 
         # Upload a valid minimal JPEG and verify public serving + delete

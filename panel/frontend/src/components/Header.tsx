@@ -66,6 +66,7 @@ export function Header({
     { id: 'ranking', label: t.navRanking },
     { id: 'arsenal', label: t.navArsenal },
     { id: 'reports', label: t.navReports },
+    { id: 'records', label: t.navRecords },
     { id: 'rules', label: t.navRules },
     { id: 'guide', label: t.navGuide },
     ...(auth.authenticated ? [{ id: 'admin' as ActiveTab, label: t.navAdmin }] : []),

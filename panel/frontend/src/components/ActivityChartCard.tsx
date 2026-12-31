@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Map as MapIcon } from 'lucide-react'
+import { Activity, Gamepad2, Map as MapIcon } from 'lucide-react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
 import type { ActivityPoint, ActivitySummaryResponse } from '../types'
@@ -84,7 +84,7 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-cyan-400" />
           <h3 className="hud-title text-sm font-bold tracking-wider text-white">
-            {pt ? 'ATIVIDADE DO SERVIDOR & MAPAS POPULARES' : 'SERVER ACTIVITY & POPULAR MAPS'}
+            {pt ? 'ATIVIDADE DO SERVIDOR · MAPAS & MODOS' : 'SERVER ACTIVITY · MAPS & MODES'}
           </h3>
         </div>
 
@@ -112,7 +112,7 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_235px_235px]">
         {/* Timeline SVG Chart */}
         <div className="rounded border border-[#1b2f43] bg-[#081018]/90 p-3">
           {points.length === 0 ? (
@@ -250,6 +250,47 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
                     <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-[#f26b1d] to-cyan-400"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Popular Game Modes */}
+        <div className="rounded border border-[#1b2f43] bg-[#081018]/90 p-3">
+          <div className="mb-2 flex items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-300">
+            <Gamepad2 className="h-3.5 w-3.5 text-cyan-400" />
+            {pt ? 'MODOS MAIS JOGADOS' : 'MOST PLAYED MODES'}
+          </div>
+          {!data || !data.top_modes || data.top_modes.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              {pt ? 'Sem dados de modos ainda.' : 'No game mode data yet.'}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {data.top_modes.slice(0, 5).map((gm) => {
+                const modes = data.top_modes ?? []
+                const maxPlays = Math.max(1, ...modes.slice(0, 5).map((x) => x.plays ?? x.samples))
+                const count = gm.plays ?? gm.samples
+                const pct = Math.max(12, Math.round((count / maxPlays) * 100))
+                const label = pt
+                  ? `${count} ${count === 1 ? 'vez' : 'vezes'}`
+                  : `${count} ${count === 1 ? 'play' : 'plays'}`
+                return (
+                  <div key={gm.gamemode || gm.gamemode_label} className="space-y-0.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="truncate font-medium text-slate-200">{gm.gamemode_label}</span>
+                      <span className="ml-2 shrink-0 font-mono text-[10px] font-semibold text-amber-300">
+                        {label}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-amber-400"
                         style={{ width: `${pct}%` }}
                       />
                     </div>

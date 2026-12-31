@@ -101,3 +101,64 @@ def test_collector_separates_bots_and_accumulates_human_deltas(tmp_path: Path) -
     assert rankings[0]["kills"] == 8
     assert rankings[0]["deaths"] == 2
     assert rankings[0]["score"] == 1500
+
+
+def test_monthly_stats_migrates_and_merges_guid_duplicates(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_file = tmp_path / "legacy.db"
+    store = RankingStore(str(db_file))
+
+    # Simulate legacy name-keyed row + GUID-keyed duplicate for the same player in the same month
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute(
+            """
+            INSERT INTO monthly_stats (
+                month, player_key, player_name, kills, deaths, pvp_kills, pvp_deaths,
+                score, play_seconds, wins, last_seen
+            ) VALUES
+                ('2026-12', 'rhellxt', 'rhellxt', 633, 168, 38, 41, 136545, 20206, 22, '2026-12-31T13:01:26+00:00'),
+                ('2026-12', '9a392a67ee7f465b9f9155da561c40a7', 'rhellxt', 90, 18, 0, 1, 16206, 1774, 2, '2026-12-31T13:06:57+00:00'),
+                ('2026-12', 'ad0904fdd85d4d78b084a20b94c0b2ee', 'asighofrelief', 127, 6, 0, 0, 26727, 2311, 1, '2026-12-31T12:00:00+00:00')
+            """
+        )
+
+    # Re-initializing RankingStore runs the idempotent migration
+    store2 = RankingStore(str(db_file))
+    rankings = store2.get_monthly_rankings(month="2026-12", limit=10)
+    assert len(rankings) == 2
+
+    by_name = {r["name"]: r for r in rankings}
+    assert by_name["rhellxt"]["kills"] == 723
+    assert by_name["rhellxt"]["deaths"] == 186
+    assert by_name["rhellxt"]["pvp_kills"] == 38
+    assert by_name["rhellxt"]["pvp_deaths"] == 42
+    assert by_name["rhellxt"]["score"] == 152751
+    assert by_name["rhellxt"]["play_seconds"] == 21980
+    assert by_name["rhellxt"]["wins"] == 24
+    assert by_name["asighofrelief"]["score"] == 26727
+
+    # Subsequent PvP kill event and collector delta must never duplicate
+    store2.record_kill_event(
+        killer_name="asighofrelief",
+        victim_name="rhellxt",
+        raw_weapon="M16A4",
+        headshot=True,
+        killer_is_bot=False,
+        victim_is_bot=False,
+    )
+    store2.add_player_delta(
+        month="2026-12",
+        player_key="9a392a67ee7f465b9f9155da561c40a7",
+        player_name="rhellxt",
+        kills_delta=1,
+        deaths_delta=0,
+        score_delta=100,
+        play_seconds_delta=5,
+        wins_delta=0,
+    )
+    rankings_after = store2.get_monthly_rankings(month="2026-12", limit=10)
+    assert len(rankings_after) == 2
+    by_name_after = {r["name"]: r for r in rankings_after}
+    assert by_name_after["rhellxt"]["kills"] == 724
+    assert by_name_after["rhellxt"]["score"] == 152851

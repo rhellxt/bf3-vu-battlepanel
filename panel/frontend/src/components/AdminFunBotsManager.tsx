@@ -474,6 +474,7 @@ export function AdminFunBotsManager({
           {[
             { key: 'InitNumberOfBots', label: pt ? 'Qtd Inicial de Bots' : 'Initial Bot Count', step: '1' },
             { key: 'NewBotsPerNewPlayer', label: pt ? 'Bots p/ Novo Jogador' : 'Bots per New Player', step: '0.1' },
+            { key: 'AdditionalBotSpawnDelay', label: pt ? 'Delay Extra de Respawn (seg)' : 'Extra Respawn Delay (sec)', step: '0.5' },
             { key: 'BotMaxHealth', label: pt ? 'Vida Máxima dos Bots' : 'Bot Max Health', step: '5' },
             { key: 'BotAimError', label: pt ? 'Erro de Mira (0=Laser, 12=Fácil)' : 'Aim Error (0=Laser, 12=Easy)', step: '0.5' },
             { key: 'ReactionTime', label: pt ? 'Tempo de Reação (seg)' : 'Reaction Time (sec)', step: '0.05' },

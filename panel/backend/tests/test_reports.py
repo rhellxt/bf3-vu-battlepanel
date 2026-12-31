@@ -783,6 +783,14 @@ def test_superadmin_stats_reset_rbac_and_scopes(tmp_path: Path, monkeypatch: Any
         report_payload={"players": {"us": [], "ru": [], "unassigned": []}, "highlights": {}, "top_weapons": []},
     )
     store.set_panel_settings({"title": "PRESERVED TITLE"})
+    store.record_activity_sample(
+        human_count=2,
+        bot_count=10,
+        map_id="MP_007",
+        map_name="Caspian Border",
+        gamemode="ConquestLarge0",
+        gamemode_label="Conquest Large",
+    )
 
     client = TestClient(app)
 
@@ -818,7 +826,209 @@ def test_superadmin_stats_reset_rbac_and_scopes(tmp_path: Path, monkeypatch: Any
     assert res_all.status_code == 200
     assert store.get_monthly_rankings(month="2025-10") == []
     assert store.list_battle_reports() == []
+    assert store.get_activity_summary(hours=24)["points"] == []
     assert store.get_player_profile("Alpha")["has_combat_data"] is False
     assert store.get_panel_settings()["title"] == "PRESERVED TITLE"
     audit = store.get_recent_audit(limit=5)
     assert any(a["action"] == "stats.reset" for a in audit)
+
+    # Battle Report IDs restart from #1 after a full reset
+    new_report_id = store.save_battle_report(
+        map_id="MP_001",
+        map_name="Grand Bazaar",
+        gamemode="ConquestSmall0",
+        gamemode_label="Conquest Small",
+        duration_seconds=300,
+        winning_team=1,
+        us_tickets=50,
+        ru_tickets=0,
+        human_count=2,
+        bot_count=0,
+        mvp_name="Alpha",
+        mvp_score=1000,
+        telemetry_source="rcon",
+        report_payload={"players": {"us": [], "ru": [], "unassigned": []}, "highlights": {}, "top_weapons": []},
+    )
+    assert new_report_id == 1
+
+
+def test_battle_records_endpoint_and_month_filter(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "default_records.db"))
+    from app.main import create_app
+
+    cfg = _make_settings(tmp_path / "records.db")
+    app = create_app(settings=cfg, start_collector=False)
+    store = RankingStore(cfg.db_path)
+
+    r1 = store.save_battle_report(
+        map_id="MP_007",
+        map_name="Caspian Border",
+        gamemode="ConquestLarge0",
+        gamemode_label="Conquest Large",
+        duration_seconds=1200,
+        winning_team=1,
+        us_tickets=12,
+        ru_tickets=0,
+        human_count=2,
+        bot_count=20,
+        mvp_name="Alpha",
+        mvp_score=9500,
+        telemetry_source="rcon+vu_mod",
+        report_payload={
+            "players": {
+                "us": [
+                    {
+                        "name": "Alpha",
+                        "kills": 32,
+                        "deaths": 4,
+                        "pvp_kills": 14,
+                        "pvp_deaths": 3,
+                        "score": 9500,
+                        "headshots": 11,
+                        "best_streak": 9,
+                        "best_multikill": 4,
+                        "pvp_best_multikill": 3,
+                        "melee_kills": 3,
+                        "pvp_melee_kills": 2,
+                        "explosive_kills": 5,
+                        "pvp_explosive_kills": 3,
+                        "revives": 7,
+                        "pvp_revives": 4,
+                        "roadkills": 2,
+                        "pvp_roadkills": 1,
+                        "vehicle_kills": 14,
+                        "pvp_vehicle_kills": 6,
+                        "top_vehicle_name": "AH-1Z Viper",
+                        "pvp_top_vehicle_name": "AH-1Z Viper",
+                        "vehicle_victim_kills": 4,
+                        "pvp_vehicle_victim_kills": 2,
+                        "longest_kill_m": 420,
+                        "pvp_longest_kill_m": 420,
+                        "longest_hs_m": 420,
+                        "pvp_longest_hs_m": 420,
+                    }
+                ],
+                "ru": [
+                    {
+                        "name": "Bravo",
+                        "kills": 18,
+                        "deaths": 6,
+                        "pvp_kills": 7,
+                        "pvp_deaths": 5,
+                        "score": 5400,
+                        "headshots": 6,
+                        "best_streak": 5,
+                        "best_multikill": 3,
+                        "pvp_best_multikill": 2,
+                        "melee_kills": 1,
+                        "pvp_melee_kills": 1,
+                        "explosive_kills": 2,
+                        "pvp_explosive_kills": 1,
+                        "revives": 2,
+                        "pvp_revives": 1,
+                        "roadkills": 0,
+                        "pvp_roadkills": 0,
+                        "vehicle_kills": 6,
+                        "pvp_vehicle_kills": 2,
+                        "top_vehicle_name": "T-90A",
+                        "pvp_top_vehicle_name": "T-90A",
+                        "vehicle_victim_kills": 1,
+                        "pvp_vehicle_victim_kills": 1,
+                        "longest_kill_m": 210,
+                        "pvp_longest_kill_m": 210,
+                        "longest_hs_m": 180,
+                        "pvp_longest_hs_m": 180,
+                    }
+                ],
+                "unassigned": [],
+            },
+            "highlights": {
+                "longest_kill": {"name": "Alpha", "distance_m": 420, "weapon_name": "M98B", "victim": "Bravo"},
+                "longest_headshot": {"name": "Alpha", "distance_m": 420, "weapon_name": "M98B", "victim": "Bravo"},
+                "pvp_longest_kill": {"name": "Alpha", "distance_m": 420, "weapon_name": "M98B", "victim": "Bravo"},
+                "pvp_longest_headshot": {"name": "Alpha", "distance_m": 420, "weapon_name": "M98B", "victim": "Bravo"},
+                "nemesis": {"killer": "Alpha", "victim": "Bravo", "kills": 6},
+            },
+            "top_weapons": [],
+        },
+    )
+
+    # Save a bot-victim & idle-duration (5h+) report that must be excluded in default PvP mode
+    store.save_battle_report(
+        map_id="MP_001",
+        map_name="Grand Bazaar",
+        gamemode="ConquestSmall0",
+        gamemode_label="Conquest Small",
+        duration_seconds=20000,
+        winning_team=1,
+        us_tickets=250,
+        ru_tickets=0,
+        human_count=1,
+        bot_count=20,
+        mvp_name="SoloBotFarmer",
+        mvp_score=99999,
+        telemetry_source="rcon+vu_mod",
+        report_payload={
+            "players": {
+                "us": [
+                    {
+                        "name": "SoloBotFarmer",
+                        "kills": 150,
+                        "deaths": 0,
+                        "score": 99999,
+                        "longest_kill_m": 999,
+                        "longest_hs_m": 999,
+                    }
+                ],
+                "ru": [],
+                "unassigned": [],
+            },
+            "highlights": {
+                "longest_kill": {"name": "SoloBotFarmer", "distance_m": 999, "weapon_name": "M98B", "victim": "BOT_Target"},
+                "longest_headshot": {"name": "SoloBotFarmer", "distance_m": 999, "weapon_name": "M98B", "victim": "BOT_Target"},
+            },
+            "top_weapons": [],
+        },
+    )
+
+    store.record_kill_event("Alpha", "Bravo", "Weapons/M98B/M98B", True, False, False, 1)
+    store.record_kill_event("Alpha", "Bravo", "Weapons/M98B/M98B", True, False, False, 2)
+    store.set_player_country("Alpha", "BR")
+
+    client = TestClient(app)
+    res = client.get("/api/records")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["mode"] == "pvp"
+    assert body["total_reports_analyzed"] == 2
+    by_id = {rec["id"]: rec for rec in body["records"]}
+
+    assert by_id["longest_kill"]["holder"]["player_name"] == "Alpha"
+    assert by_id["longest_kill"]["holder"]["value"] == 420
+    assert by_id["longest_kill"]["holder"]["report_id"] == r1
+    assert by_id["longest_kill"]["holder"]["country_code"] == "BR"
+    assert by_id["longest_kill"]["runners_up"][0]["player_name"] == "Bravo"
+    assert by_id["longest_headshot"]["holder"]["value"] == 420
+    assert by_id["multi_kill"]["holder"]["value"] == 3
+    assert by_id["melee_kills"]["holder"]["value"] == 2
+    assert by_id["most_kills"]["holder"]["value"] == 14
+    assert by_id["nemesis"]["holder"]["detail"]["victim"] == "Bravo"
+    assert by_id["vehicle_ace"]["holder"]["value"] == 6
+    assert by_id["vehicle_ace"]["holder"]["detail"]["vehicle_name"] == "AH-1Z Viper"
+    assert by_id["longest_match"]["holder"]["value"] == 1200  # 20000s idle round excluded
+    assert by_id["closest_match"]["holder"]["value"] == 12
+    assert by_id["all_time_rivalry"]["holder"]["value"] == 2
+
+    # Overall mode includes bots (still excludes >2h idle round from longest_match)
+    res_all = client.get("/api/records?mode=all")
+    assert res_all.status_code == 200
+    all_by_id = {rec["id"]: rec for rec in res_all.json()["records"]}
+    assert all_by_id["longest_kill"]["holder"]["player_name"] == "SoloBotFarmer"
+    assert all_by_id["longest_kill"]["holder"]["value"] == 999
+    assert all_by_id["longest_match"]["holder"]["value"] == 1200
+
+    # Filtering by a month with no reports returns empty records cleanly
+    empty = client.get("/api/records?month=2020-01")
+    assert empty.status_code == 200
+    assert empty.json()["total_reports_analyzed"] == 0
+    assert empty.json()["records"] == []

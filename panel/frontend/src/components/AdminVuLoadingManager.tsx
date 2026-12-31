@@ -79,6 +79,7 @@ export function AdminVuLoadingManager({
 
   const [serverDescription, setServerDescription] = useState('')
   const [rulesText, setRulesText] = useState('')
+  const [holdSeconds, setHoldSeconds] = useState(5)
   const [maps, setMaps] = useState<Record<string, string[]>>({})
   const [selectedMap, setSelectedMap] = useState('MP_001')
   const [newUrlInput, setNewUrlInput] = useState('')
@@ -119,6 +120,7 @@ export function AdminVuLoadingManager({
       setPanelRules(data.panel_rules)
       setServerDescription(data.server_description)
       setRulesText(data.rules.join('\n'))
+      setHoldSeconds(typeof data.hold_seconds === 'number' ? data.hold_seconds : 0)
       setMaps(data.maps)
     } catch (err) {
       onNotify('err', err instanceof Error ? err.message : 'Failed to load VU-Loading config')
@@ -143,6 +145,7 @@ export function AdminVuLoadingManager({
         server_description: serverDescription.trim(),
         rules: cleanRules,
         maps,
+        hold_seconds: Math.max(0, Math.min(30, Number(holdSeconds) || 0)),
       })
       const parts: string[] = []
       if (res.synced_rcon) parts.push(pt ? 'RCON ao vivo' : 'Live RCON')
@@ -412,6 +415,30 @@ export function AdminVuLoadingManager({
                 ? 'Deixe em branco para ocultar a caixa de regras na tela de loading.'
                 : 'Leave empty to hide the rules box on the loading screen.'}
             </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] text-slate-300">
+              {pt
+                ? 'Tempo Extra na Tela de Loading (segundos)'
+                : 'Extra Loading Screen Hold Time (seconds)'}
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min={0}
+                max={30}
+                step={1}
+                value={holdSeconds}
+                onChange={(e) => setHoldSeconds(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
+                className="w-24 rounded border border-slate-700 bg-slate-900/80 px-3 py-1.5 font-mono text-xs text-white focus:border-[#f26b1d] focus:outline-none"
+              />
+              <span className="text-[11px] text-slate-400">
+                {pt
+                  ? '0 = fecha assim que o mapa carrega · 5 = segura 5s extras para ler as regras e ver a arte.'
+                  : '0 = closes immediately on load · 5 = holds 5 extra seconds to read rules and view artwork.'}
+              </span>
+            </div>
           </div>
         </div>
 
