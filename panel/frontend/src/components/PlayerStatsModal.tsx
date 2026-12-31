@@ -142,22 +142,41 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
 
           {!loading && profile && combat && (
             <>
-              {/* Combat KPI Grid (Human-vs-Human PvP) */}
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+              {/* Combat KPI Grid */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
                 <div
                   className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
                   title={isPt ? 'Apenas humano × humano (sem bots)' : 'Human vs human only (no bots)'}
                 >
                   <div className="text-[10px] font-semibold text-cyan-400/90 uppercase">K/D PvP</div>
-                  <div className="mt-0.5 font-mono text-lg font-bold text-cyan-300">
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-cyan-300">
                     {combat.kd.toFixed(2)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
+                  title={
+                    monthly
+                      ? isPt
+                        ? `Inclui bots (${monthly.kills}/${monthly.deaths})`
+                        : `Includes bots (${monthly.kills}/${monthly.deaths})`
+                      : isPt
+                        ? 'Inclui bots'
+                        : 'Includes bots'
+                  }
+                >
+                  <div className="text-[10px] font-semibold text-sky-400/90 uppercase">
+                    {isPt ? 'K/D Total' : 'Total K/D'}
+                  </div>
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-sky-300">
+                    {monthly ? (monthly.kills / Math.max(1, monthly.deaths)).toFixed(2) : '—'}
                   </div>
                 </div>
                 <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
                     {isPt ? 'Abates PvP' : 'PvP Kills'}
                   </div>
-                  <div className="mt-0.5 font-mono text-lg font-bold text-white">
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-white">
                     {combat.kills.toLocaleString(locale)}
                   </div>
                 </div>
@@ -165,7 +184,7 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
                     {isPt ? 'Mortes PvP' : 'PvP Deaths'}
                   </div>
-                  <div className="mt-0.5 font-mono text-lg font-bold text-slate-300">
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-300">
                     {combat.deaths.toLocaleString(locale)}
                   </div>
                 </div>
@@ -173,7 +192,7 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
                     Headshots
                   </div>
-                  <div className="mt-0.5 font-mono text-lg font-bold text-[#f26b1d]">
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-[#f26b1d]">
                     {combat.headshots}{' '}
                     <span className="text-xs font-normal text-slate-400">
                       ({combat.headshot_pct}%)
@@ -185,7 +204,7 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                     <Flame className="h-3 w-3 text-amber-400" />
                     Streak
                   </div>
-                  <div className="mt-0.5 font-mono text-lg font-bold text-amber-300">
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-amber-300">
                     {combat.best_killstreak}
                   </div>
                 </div>
@@ -193,7 +212,7 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
                     {isPt ? 'Faca / Dogtags' : 'Melee / Tags'}
                   </div>
-                  <div className="mt-0.5 font-mono text-lg font-bold text-emerald-300">
+                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-emerald-300">
                     {combat.melee_kills}
                   </div>
                 </div>
@@ -209,53 +228,37 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                       {isPt ? 'Mês Atual' : 'Current Month'}
                     </div>
                     {monthly ? (
-                      <div className="mt-2.5 space-y-2.5">
-                        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-                          <div>
-                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                              Score
-                            </div>
-                            <div className="font-mono text-sm font-bold tabular-nums text-white">
-                              {monthly.score.toLocaleString(locale)}
-                            </div>
+                      <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2">
+                        <div>
+                          <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                            Score
                           </div>
-                          <div>
-                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                              SPM
-                            </div>
-                            <div className="font-mono text-sm font-bold tabular-nums text-white">
-                              {monthly.spm}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                              {isPt ? 'Vitórias' : 'Wins'}
-                            </div>
-                            <div className="font-mono text-sm font-bold tabular-nums text-white">
-                              {monthly.wins}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                              {isPt ? 'Tempo' : 'Time'}
-                            </div>
-                            <div className="font-mono text-sm font-bold tabular-nums text-white">
-                              {fmtPlaytime(monthly.play_seconds)}
-                            </div>
+                          <div className="font-mono text-sm font-bold tabular-nums text-white">
+                            {monthly.score.toLocaleString(locale)}
                           </div>
                         </div>
-
-                        <div className="border-t border-[#182b3c] pt-2">
+                        <div>
                           <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                            {isPt ? 'K/D Geral (c/ bots)' : 'Overall K/D (w/ bots)'}
+                            SPM
                           </div>
-                          <div className="mt-0.5 flex items-baseline gap-2 font-mono tabular-nums">
-                            <span className="text-base font-bold text-cyan-300">
-                              {(monthly.kills / Math.max(1, monthly.deaths)).toFixed(2)}
-                            </span>
-                            <span className="text-xs text-slate-400">
-                              {monthly.kills}/{monthly.deaths}
-                            </span>
+                          <div className="font-mono text-sm font-bold tabular-nums text-white">
+                            {monthly.spm}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                            {isPt ? 'Vitórias' : 'Wins'}
+                          </div>
+                          <div className="font-mono text-sm font-bold tabular-nums text-white">
+                            {monthly.wins}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                            {isPt ? 'Tempo' : 'Time'}
+                          </div>
+                          <div className="font-mono text-sm font-bold tabular-nums text-white">
+                            {fmtPlaytime(monthly.play_seconds)}
                           </div>
                         </div>
                       </div>
