@@ -744,6 +744,7 @@ export function AdminSettingsPanel({
         </div>
       </div>
 
+      <div key={section} className="bp-section-enter">
       {/* SECTION: BanList Manager */}
       {section === 'bans' && (
         <AdminBanManager
@@ -1821,6 +1822,7 @@ export function AdminSettingsPanel({
           </section>
         </div>
       )}
+      </div>
 
       {/* Explicit Server Restart Confirmation Modal */}
       {restartConfirmOpen && (

@@ -324,7 +324,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-4">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 overflow-x-hidden px-4 py-4">
         {status && !status.online && (
           <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-3 text-xs text-red-200">
             <strong>{t.offlineBannerTitle}</strong>{' '}
@@ -350,6 +350,7 @@ export default function App() {
           />
         )}
 
+        <div key={activeTab} className="bp-section-enter">
         {activeTab === 'dashboard' && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[340px_minmax(0,1fr)_360px]">
@@ -526,6 +527,7 @@ export default function App() {
             }}
           />
         )}
+        </div>
       </main>
 
       <footer className="border-t border-[#152738] bg-[#081018]/90 py-3 text-center text-[11px] text-slate-400">

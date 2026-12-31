@@ -4,6 +4,9 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Left-to-Right Section Transitions (`index.css`, `App.tsx`, `AdminSettingsPanel.tsx`):** Added
+  smooth left-to-right slide-and-fade entrance animations (`bp-section-enter`, respecting
+  `prefers-reduced-motion`) across all top-level navigation tabs and Admin Panel sub-sections.
 - **Full-Width Dynamic Activity Chart & Map Play Counts (`ActivityChartCard.tsx`, `db.py`):**
   Made the Server Activity SVG chart dynamically resize to fill 100% of its card width via
   `ResizeObserver`, and updated **Most Played Maps** to count distinct map runs (`plays`) and
