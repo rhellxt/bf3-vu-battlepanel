@@ -132,3 +132,43 @@
 .bp-radar-blip {
   animation: bp-radar-blip 4.5s ease-out infinite;
 }
+
+/* BF3 scratched / engraved steel dogtag styling */
+.dogtag-plate {
+  aspect-ratio: 640 / 319;
+  background-image: url('/dogtag-blank.webp');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.65));
+}
+
+.dogtag-engraved-name {
+  font-family: 'Rock Salt', 'Chakra Petch', cursive, sans-serif;
+  color: rgba(16, 22, 29, 0.88);
+  text-shadow:
+    -0.8px -0.8px 0.5px rgba(0, 0, 0, 0.68),
+    0.9px 1.1px 0 rgba(255, 255, 255, 0.72),
+    0 0 2px rgba(15, 23, 32, 0.35);
+  filter: url(#dogtag-scratch);
+}
+
+.dogtag-engraved-meta {
+  font-family: 'Special Elite', 'JetBrains Mono', monospace;
+  color: rgba(20, 28, 36, 0.84);
+  text-shadow:
+    -0.5px -0.5px 0.4px rgba(0, 0, 0, 0.55),
+    0.7px 0.8px 0 rgba(255, 255, 255, 0.68);
+  filter: url(#dogtag-scratch-light);
+}
+
+.dogtag-engraved-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(15, 22, 29, 0.08) 0%,
+    rgba(15, 22, 29, 0.55) 18%,
+    rgba(15, 22, 29, 0.48) 82%,
+    rgba(15, 22, 29, 0.05) 100%
+  );
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.58);
+}

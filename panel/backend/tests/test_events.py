@@ -173,25 +173,75 @@ def test_dogtag_collection_records_victim_map_and_timestamp(tmp_path):
         },
     )
 
-    # Human knife kill should record a dogtag with map and timestamp
+    # Human Melee takedown should record a dogtag with map and timestamp
+    listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Melee", "false"])
+    # Regular knife slash kills (Combat Knife / ACB-90) should NOT record a dogtag
     listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Weapons/Knife/Knife", "false"])
-    # Bot knife kill should NOT record a dogtag
-    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_Alpha", "Weapons/Knife/Knife", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Weapons/Knife_RazorBlade/Knife_RazorBlade", "false"])
+    # Bot Melee takedown should NOT record a dogtag
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_Alpha", "Melee", "false"])
     # Regular rifle kill should NOT record a dogtag
     listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Weapons/AEK971/AEK971", "true"])
 
     profile = store.get_player_profile("rhellxt")
-    assert profile["combat"]["melee_kills"] == 1
+    assert profile["combat"]["melee_kills"] == 3
+    assert profile["dogtag_count"] == 1
     assert len(profile["dogtags"]) == 1
     tag = profile["dogtags"][0]
     assert tag["victim_name"] == "Uisque"
-    assert tag["weapon_name"] == "Combat Knife"
+    assert tag["weapon_id"] == "Melee"
+    assert tag["weapon_name"] == "Melee / Dogtag"
     assert tag["map_id"] == "MP_Subway"
     assert tag["map_name"] == "Operation Metro"
     assert tag["collected_at"]
+    assert tag["report_id"] is None
+
+    # Saving a matching battle report links the dogtag to that report_id
+    # Add a second Melee takedown on the same victim to verify grouped 2x counter
+    listener.handle_event_words(["player.onKill", "rhellxt", "Uisque", "Melee", "false"])
+    rep_id = store.save_battle_report(
+        map_id="MP_Subway",
+        map_name="Operation Metro",
+        gamemode="ConquestSmall0",
+        gamemode_label="Conquest Small",
+        duration_seconds=600,
+        winning_team=1,
+        us_tickets=100,
+        ru_tickets=0,
+        human_count=2,
+        bot_count=0,
+        mvp_name="rhellxt",
+        mvp_score=3000,
+        telemetry_source="rcon",
+        report_payload={"players": []},
+    )
+    linked_profile = store.get_player_profile("rhellxt")
+    assert linked_profile["dogtag_count"] == 2
+    assert linked_profile["dogtags"][0]["report_id"] == rep_id
+    report_detail = store.get_battle_report(rep_id)
+    assert report_detail is not None
+    assert len(report_detail["dogtags_lost"]) == 1
+    assert report_detail["dogtags_lost"][0]["victim_name"] == "Uisque"
+    assert report_detail["dogtags_lost"][0]["killer_name"] == "rhellxt"
+    assert report_detail["dogtags_lost"][0]["count"] == 2
+
+    # Startup migration must purge any legacy non-Melee rows from player_dogtags
+    with store._connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO player_dogtags (
+                killer_key, killer_name, victim_key, victim_name,
+                weapon_id, weapon_name, map_id, map_name, collected_at
+            )
+            VALUES ('rhellxt', 'rhellxt', 'uisque', 'Uisque', 'Knife_RazorBlade', 'ACB-90 Knife', 'MP_Subway', 'Operation Metro', '2026-12-31T00:00:00+00:00')
+            """
+        )
+    reopened = RankingStore(str(db_file))
+    assert reopened.get_player_profile("rhellxt")["dogtag_count"] == 2
 
     # Full stats reset must also clear player_dogtags
-    deleted = store.reset_stats("all")
-    assert deleted["player_dogtags"] == 1
-    assert store.get_player_profile("rhellxt")["dogtags"] == []
+    deleted = reopened.reset_stats("all")
+    assert deleted["player_dogtags"] == 2
+    assert reopened.get_player_profile("rhellxt")["dogtags"] == []
+    assert reopened.get_player_profile("rhellxt")["dogtag_count"] == 0
 

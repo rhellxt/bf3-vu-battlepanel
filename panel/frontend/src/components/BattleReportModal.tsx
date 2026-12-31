@@ -4,6 +4,8 @@ import {
   Bomb,
   Car,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Crosshair,
   Flag,
@@ -16,6 +18,7 @@ import {
   ShieldCheck,
   Skull,
   Swords,
+  Tag,
   Target,
   TrendingUp,
   Trophy,
@@ -33,6 +36,7 @@ interface BattleReportModalProps {
   locale: Locale
   onClose: () => void
   onSelectPlayer: (name: string) => void
+  onSelectWeapon?: (weaponId: string) => void
 }
 
 function fmtDuration(seconds: number): string {
@@ -62,6 +66,14 @@ function fmtMultiKill(count: number): string {
   if (count === 3) return 'Triple Kill (3x)'
   if (count === 4) return 'Quad Kill (4x)'
   return `Mega Kill (${count}x)`
+}
+
+function dogtagNameSizeClass(name: string): string {
+  const len = name.trim().length
+  if (len <= 9) return 'text-[15px] tracking-wider'
+  if (len <= 13) return 'text-[12.5px] tracking-wide'
+  if (len <= 17) return 'text-[10.5px] tracking-normal'
+  return 'text-[9px] tracking-tight'
 }
 
 interface HighlightCardProps {
@@ -130,6 +142,7 @@ export function BattleReportModal({
   locale,
   onClose,
   onSelectPlayer,
+  onSelectWeapon,
 }: BattleReportModalProps) {
   const pt = locale === 'pt-BR'
   const [report, setReport] = useState<BattleReportDetail | null>(null)
@@ -137,6 +150,7 @@ export function BattleReportModal({
   const [error, setError] = useState<string | null>(null)
   const [imgFailed, setImgFailed] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [showDogtagsLost, setShowDogtagsLost] = useState(false)
 
   const handleCopyLink = () => {
     const url = `${window.location.origin}/reports/${reportId}`
@@ -155,6 +169,7 @@ export function BattleReportModal({
     setLoading(true)
     setError(null)
     setImgFailed(false)
+    setShowDogtagsLost(false)
     api
       .getReportDetail(reportId)
       .then((data) => {
@@ -733,6 +748,144 @@ export function BattleReportModal({
                 )}
               </div>
 
+              {/* Lost Dogtags Dropdown Section */}
+              {(report.dogtags_lost ?? []).length > 0 && (() => {
+                const lostList = report.dogtags_lost ?? []
+                const totalLost = lostList.reduce((acc, item) => acc + Math.max(1, item.count), 0)
+                return (
+                  <div className="rounded-lg border border-emerald-500/30 bg-gradient-to-br from-emerald-950/20 via-[#09121b] to-[#0a131c]">
+                    {/* Hidden SVG turbulence filters for scratched-into-steel engraving */}
+                    <svg
+                      className="pointer-events-none absolute h-0 w-0 overflow-hidden"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <filter id="dogtag-scratch" x="-5%" y="-10%" width="110%" height="120%">
+                          <feTurbulence
+                            type="fractalNoise"
+                            baseFrequency="0.14"
+                            numOctaves="2"
+                            seed="7"
+                            result="noise"
+                          />
+                          <feDisplacementMap
+                            in="SourceGraphic"
+                            in2="noise"
+                            scale="1.4"
+                            xChannelSelector="R"
+                            yChannelSelector="G"
+                          />
+                        </filter>
+                        <filter
+                          id="dogtag-scratch-light"
+                          x="-5%"
+                          y="-10%"
+                          width="110%"
+                          height="120%"
+                        >
+                          <feTurbulence
+                            type="fractalNoise"
+                            baseFrequency="0.18"
+                            numOctaves="1"
+                            seed="3"
+                            result="noise"
+                          />
+                          <feDisplacementMap
+                            in="SourceGraphic"
+                            in2="noise"
+                            scale="0.7"
+                            xChannelSelector="R"
+                            yChannelSelector="G"
+                          />
+                        </filter>
+                      </defs>
+                    </svg>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowDogtagsLost((prev) => !prev)}
+                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-emerald-950/25"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Tag className="h-3.5 w-3.5 text-emerald-400" />
+                        <span className="hud-title text-xs font-bold text-emerald-200">
+                          {pt ? 'DOGTAGS PERDIDAS' : 'LOST DOGTAGS'}
+                        </span>
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                          {totalLost}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <span className="hidden sm:inline">
+                          {showDogtagsLost
+                            ? pt
+                              ? 'Ocultar'
+                              : 'Hide'
+                            : pt
+                              ? 'Ver dogtags'
+                              : 'View dogtags'}
+                        </span>
+                        {showDogtagsLost ? (
+                          <ChevronUp className="h-4 w-4 text-emerald-300" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-slate-400" />
+                        )}
+                      </div>
+                    </button>
+
+                    {showDogtagsLost && (
+                      <div className="border-t border-emerald-500/20 p-3.5">
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                          {lostList.map((tag) => (
+                            <div
+                              key={`${tag.victim_name}-${tag.killer_name}`}
+                              className="dogtag-plate relative flex flex-col justify-center pl-[22%] pr-[9%] py-[6%] transition-transform duration-200 hover:-translate-y-0.5 hover:scale-[1.015]"
+                              title={
+                                pt
+                                  ? `${tag.victim_name} perdeu ${tag.count}x para ${tag.killer_name}`
+                                  : `${tag.victim_name} lost ${tag.count}x to ${tag.killer_name}`
+                              }
+                            >
+                              {tag.count > 1 && (
+                                <span className="dogtag-engraved-meta absolute top-[11%] right-[9%] rounded border border-slate-900/35 bg-slate-900/10 px-1.5 py-0.5 text-[11px] font-extrabold leading-none">
+                                  {tag.count}x
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose()
+                                  onSelectPlayer(tag.victim_name)
+                                }}
+                                className={`dogtag-engraved-name block max-w-full truncate text-left leading-snug uppercase hover:opacity-75 ${dogtagNameSizeClass(tag.victim_name)} ${tag.count > 1 ? 'pr-8' : ''}`}
+                              >
+                                {tag.victim_name}
+                              </button>
+                              <div className="dogtag-engraved-divider my-1.5 w-[92%]" />
+                              <div className="dogtag-engraved-meta flex items-center gap-1 truncate text-[10px] tracking-[0.06em] uppercase">
+                                <span className="shrink-0 opacity-80">
+                                  {pt ? 'COLETADA POR:' : 'TAKEN BY:'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClose()
+                                    onSelectPlayer(tag.killer_name)
+                                  }}
+                                  className="truncate font-bold underline decoration-slate-900/45 underline-offset-2 hover:opacity-75"
+                                >
+                                  {tag.killer_name}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+
               {/* Top Weapons Used in Round */}
               {report.top_weapons.length > 0 && (
                 <div className="rounded-lg border border-[#1d3449] bg-[#09121b]/90 p-3.5">
@@ -744,14 +897,28 @@ export function BattleReportModal({
                     {report.top_weapons.map((w) => {
                       const imgUrl = getWeaponImageUrl(w.weapon_id, w.weapon_name)
                       return (
-                        <div
+                        <button
                           key={w.weapon_id}
-                          className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-[#1b3146] bg-gradient-to-b from-[#0f1e2d] to-[#0a141f] p-3 transition hover:border-cyan-500/45"
+                          type="button"
+                          onClick={() => {
+                            if (!onSelectWeapon) return
+                            onClose()
+                            onSelectWeapon(w.weapon_id)
+                          }}
+                          disabled={!onSelectWeapon}
+                          title={
+                            onSelectWeapon
+                              ? pt
+                                ? `Ver ${w.weapon_name} no Arsenal`
+                                : `View ${w.weapon_name} in Arsenal`
+                              : w.weapon_name
+                          }
+                          className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-[#1b3146] bg-gradient-to-b from-[#0f1e2d] to-[#0a141f] p-3 text-left transition hover:border-cyan-500/55 hover:shadow-[0_0_18px_rgba(34,211,238,0.12)] disabled:cursor-default"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div
-                                className="truncate font-display text-sm font-bold text-white"
+                                className="truncate font-display text-sm font-bold text-white transition group-hover:text-cyan-200"
                                 title={w.weapon_name}
                               >
                                 {w.weapon_name}
@@ -763,7 +930,7 @@ export function BattleReportModal({
                           </div>
 
                           {imgUrl && (
-                            <div className="my-2 flex h-20 items-center justify-center">
+                            <div className="my-2 flex h-20 w-full items-center justify-center">
                               <img
                                 src={imgUrl}
                                 alt={w.weapon_name}
@@ -776,7 +943,7 @@ export function BattleReportModal({
                             </div>
                           )}
 
-                          <div className="mt-1 flex items-center justify-between border-t border-[#172b3e] pt-1.5 font-mono text-[11px]">
+                          <div className="mt-1 flex w-full items-center justify-between border-t border-[#172b3e] pt-1.5 font-mono text-[11px]">
                             <span className="font-bold text-cyan-300">
                               {w.kills} {pt ? 'kills' : 'kills'}
                             </span>
@@ -786,7 +953,7 @@ export function BattleReportModal({
                               </span>
                             )}
                           </div>
-                        </div>
+                        </button>
                       )
                     })}
                   </div>

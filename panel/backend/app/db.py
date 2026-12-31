@@ -116,7 +116,8 @@ class RankingStore:
                     weapon_name TEXT NOT NULL,
                     map_id TEXT NOT NULL DEFAULT '',
                     map_name TEXT NOT NULL DEFAULT '',
-                    collected_at TEXT NOT NULL
+                    collected_at TEXT NOT NULL,
+                    report_id INTEGER
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_player_dogtags_killer
@@ -191,6 +192,15 @@ class RankingStore:
                 )
             self._migrate_monthly_player_keys(conn)
             self._migrate_weapon_ids(conn)
+            # Only true Melee takedowns collect dogtags (ignore regular Knife / ACB-90 slash kills)
+            conn.execute("DELETE FROM player_dogtags WHERE weapon_id != 'Melee'")
+            dogtag_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(player_dogtags)").fetchall()
+            }
+            if "report_id" not in dogtag_cols:
+                conn.execute("ALTER TABLE player_dogtags ADD COLUMN report_id INTEGER")
+            self._backfill_dogtag_reports(conn)
 
     @staticmethod
     def _migrate_monthly_player_keys(conn: sqlite3.Connection) -> None:
@@ -665,6 +675,7 @@ class RankingStore:
         weapon_id, weapon_name, weapon_cat = normalize_weapon(raw_weapon)
         is_suicide = not killer_name or killer_name.lower() == victim_name.lower()
         is_melee = weapon_cat == "Melee"
+        is_dogtag = weapon_id == "Melee"
 
         with self._lock, self._connect() as conn:
             # Record killer stats (humans only, excluding suicides)
@@ -743,7 +754,7 @@ class RankingStore:
                         """,
                         (k_key, killer_name, v_key, victim_name),
                     )
-                    if is_melee:
+                    if is_dogtag:
                         conn.execute(
                             """
                             INSERT INTO player_dogtags (
@@ -878,11 +889,21 @@ class RankingStore:
                 (key,),
             ).fetchone()
 
+            dogtag_count_row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM player_dogtags
+                WHERE killer_key = ? AND weapon_id = 'Melee'
+                """,
+                (key,),
+            ).fetchone()
+            dogtag_count = int(dogtag_count_row["cnt"]) if dogtag_count_row else 0
+
             dogtag_rows = conn.execute(
                 """
-                SELECT id, victim_name, weapon_id, weapon_name, map_id, map_name, collected_at
+                SELECT id, victim_name, weapon_id, weapon_name, map_id, map_name, collected_at, report_id
                 FROM player_dogtags
-                WHERE killer_key = ?
+                WHERE killer_key = ? AND weapon_id = 'Melee'
                 ORDER BY id DESC
                 LIMIT 100
                 """,
@@ -977,6 +998,7 @@ class RankingStore:
             },
             "monthly": monthly_data,
             "weapons": weapons,
+            "dogtag_count": dogtag_count,
             "dogtags": [
                 {
                     "id": int(r["id"]),
@@ -986,6 +1008,7 @@ class RankingStore:
                     "map_id": r["map_id"],
                     "map_name": r["map_name"],
                     "collected_at": r["collected_at"],
+                    "report_id": int(r["report_id"]) if r["report_id"] is not None else None,
                 }
                 for r in dogtag_rows
             ],
@@ -1086,6 +1109,62 @@ class RankingStore:
             "weapons": entries,
         }
 
+    @staticmethod
+    def _link_dogtags_to_report(
+        conn: sqlite3.Connection,
+        *,
+        report_id: int,
+        map_id: str,
+        created_at_iso: str,
+        duration_seconds: int,
+    ) -> None:
+        if report_id <= 0 or not created_at_iso:
+            return
+        try:
+            created_dt = datetime.fromisoformat(created_at_iso)
+            if created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return
+        lookback = max(300, int(duration_seconds) + 120)
+        window_start = (created_dt - timedelta(seconds=lookback)).isoformat()
+        window_end = (created_dt + timedelta(seconds=30)).isoformat()
+        conn.execute(
+            """
+            UPDATE player_dogtags
+            SET report_id = ?
+            WHERE report_id IS NULL
+              AND collected_at >= ?
+              AND collected_at <= ?
+              AND (map_id = '' OR lower(map_id) = lower(?))
+            """,
+            (report_id, window_start, window_end, map_id.strip()),
+        )
+
+    @classmethod
+    def _backfill_dogtag_reports(cls, conn: sqlite3.Connection) -> None:
+        """Link existing unlinked dogtags to their matching saved battle reports."""
+        has_unlinked = conn.execute(
+            "SELECT 1 FROM player_dogtags WHERE report_id IS NULL LIMIT 1"
+        ).fetchone()
+        if not has_unlinked:
+            return
+        reports = conn.execute(
+            """
+            SELECT id, map_id, created_at, duration_seconds
+            FROM battle_reports
+            ORDER BY id ASC
+            """
+        ).fetchall()
+        for r in reports:
+            cls._link_dogtags_to_report(
+                conn,
+                report_id=int(r["id"]),
+                map_id=str(r["map_id"] or ""),
+                created_at_iso=str(r["created_at"] or ""),
+                duration_seconds=int(r["duration_seconds"] or 0),
+            )
+
     def save_battle_report(
         self,
         *,
@@ -1137,6 +1216,13 @@ class RankingStore:
                 ),
             )
             report_id = int(cur.lastrowid or 0)
+            self._link_dogtags_to_report(
+                conn,
+                report_id=report_id,
+                map_id=map_id,
+                created_at_iso=now_iso,
+                duration_seconds=max(0, int(duration_seconds)),
+            )
             if max_reports > 0:
                 conn.execute(
                     """
@@ -1293,6 +1379,24 @@ class RankingStore:
                 """,
                 (report_id,),
             ).fetchone()
+            dogtag_rows = (
+                conn.execute(
+                    """
+                    SELECT
+                        MAX(victim_name) AS victim_name,
+                        MAX(killer_name) AS killer_name,
+                        COUNT(*) AS count,
+                        MAX(collected_at) AS last_collected_at
+                    FROM player_dogtags
+                    WHERE report_id = ? AND weapon_id = 'Melee'
+                    GROUP BY victim_key, killer_key
+                    ORDER BY count DESC, MAX(id) DESC
+                    """,
+                    (report_id,),
+                ).fetchall()
+                if row is not None
+                else []
+            )
         if row is None:
             return None
 
@@ -1437,6 +1541,15 @@ class RankingStore:
             "players": payload.get("players", {"us": [], "ru": [], "unassigned": []}),
             "highlights": highlights,
             "top_weapons": top_weapons,
+            "dogtags_lost": [
+                {
+                    "victim_name": r["victim_name"],
+                    "killer_name": r["killer_name"],
+                    "count": int(r["count"]),
+                    "last_collected_at": r["last_collected_at"],
+                }
+                for r in dogtag_rows
+            ],
         }
 
     def list_maplist_presets(self) -> list[dict[str, Any]]:

@@ -4,6 +4,27 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **BF3 Engraved Steel Dogtags & Cross-View Navigation (`db.py`, `PlayerStatsModal.tsx`,
+  `BattleReportModal.tsx`, `ArsenalView.tsx`, `RecordsView.tsx`, `App.tsx`, `dogtag-blank.webp`):**
+  - Replaced generic dogtag cards with a custom BF3 brushed-steel dogtag plate (`dogtag-blank.webp`)
+    and scratched/engraved typography (`Rock Salt` + `Special Elite` + SVG turbulence filter) with
+    auto-sizing for long player nicknames.
+  - Restricted `player_dogtags` tracking and the Dossier **Dogtags** KPI card to true `Melee`
+    takedowns only (ignoring regular `Combat Knife` / `ACB-90 Knife` slash kills, with an idempotent
+    startup cleanup of legacy non-`Melee` rows).
+  - Linked collected dogtags to their corresponding Battle Report (`report_id` column with automatic
+    round-end linking and startup backfill) so clicking a dogtag opens that Battle Report directly.
+  - Added a collapsible **Dogtags Perdidas / Lost Dogtags** section inside Battle Reports grouping
+    repeated captures (`2x`, `3x`, …) with victim and collector Dossier links.
+  - Added direct cross-navigation links from Battle Report **Top Weapons** and Player Dossier
+    **Weapons** straight into the Arsenal detail modal, from **Favorite Victim / Nemesis** into the
+    rival's Dossier, and from Records match-context bars into their Battle Reports.
+- **`VEManager` Runtime Night Mode Patch & Dark Night Preset (`mods/patches/vemanager/`):** Added
+  `!nightmode` (and optional `!nightmode <hour> [duration_min]`) admin chat command to toggle
+  `DN_APPLY_PATCHES` in memory across connected and joining clients (`VEManager:SetDNPatches` +
+  `Player:Authenticated` sync) and auto-apply night/time on `Level:Loaded`; updated `!disabletime`
+  to restore daylight and clear `DN_APPLY_PATCHES`; and added a darker tactical `DefaultNight.lua`
+  preset (`Tonemap` exposure floor, reduced moonlight/sky/envmaps and `CharacterLighting`).
 - **Pelican `SERVER_NAME` Startup Sync (`main.py`, `AdminSettingsPanel.tsx`):** Extended
   `PUT /api/admin/panel-settings` so changing `vars.serverName` also syncs the `SERVER_NAME`
   startup variable via Pelican's Client API (`PUT /api/client/servers/{id}/startup/variable`) when

@@ -38,6 +38,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab)
   const [selectedPlayer, setSelectedPlayer] = useState<string | null>(initialRoute.playerName)
   const [selectedReportId, setSelectedReportId] = useState<number | null>(initialRoute.reportId)
+  const [selectedWeaponId, setSelectedWeaponId] = useState<string | null>(null)
   const [loginOpen, setLoginOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -174,6 +175,14 @@ export default function App() {
     }
     setSelectedReportId(id)
     navigateToPath(buildPath({ tab: 'reports', reportId: id }))
+  }, [])
+
+  const handleOpenWeapon = useCallback((weaponId: string) => {
+    setSelectedPlayer(null)
+    setSelectedReportId(null)
+    setSelectedWeaponId(weaponId)
+    setActiveTab('arsenal')
+    navigateToPath(buildPath({ tab: 'arsenal' }))
   }, [])
 
   const notify = useCallback((kind: 'ok' | 'err', text: string) => {
@@ -478,7 +487,12 @@ export default function App() {
         )}
 
         {activeTab === 'arsenal' && (
-          <ArsenalView locale={locale} onSelectPlayer={handleOpenPlayer} />
+          <ArsenalView
+            locale={locale}
+            onSelectPlayer={handleOpenPlayer}
+            initialWeaponId={selectedWeaponId}
+            onConsumeInitialWeapon={() => setSelectedWeaponId(null)}
+          />
         )}
 
         {activeTab === 'reports' && (
@@ -487,6 +501,7 @@ export default function App() {
             selectedReportId={selectedReportId}
             onSelectReport={handleSelectReport}
             onSelectPlayer={handleOpenPlayer}
+            onSelectWeapon={handleOpenWeapon}
           />
         )}
 
@@ -560,6 +575,12 @@ export default function App() {
         playerName={selectedPlayer}
         locale={locale}
         onClose={handleClosePlayer}
+        onSelectPlayer={handleOpenPlayer}
+        onSelectWeapon={handleOpenWeapon}
+        onOpenReport={(reportId) => {
+          handleClosePlayer()
+          handleSelectReport(reportId)
+        }}
       />
     </div>
   )

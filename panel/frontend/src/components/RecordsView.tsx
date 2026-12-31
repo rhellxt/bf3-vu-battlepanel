@@ -597,6 +597,15 @@ export function RecordsView({ locale, onSelectPlayer, onOpenReport }: RecordsVie
                             {holder.player_name}
                           </button>
                         </div>
+                      ) : holder.report_id != null ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenReport(holder.report_id!)}
+                          title={pt ? `Abrir Battle Report #${holder.report_id}` : `Open Battle Report #${holder.report_id}`}
+                          className="mt-1.5 block max-w-full truncate text-left font-display text-sm font-bold text-white transition hover:text-cyan-300 hover:underline"
+                        >
+                          {holder.map_name} · {holder.gamemode_label}
+                        </button>
                       ) : (
                         <div className="mt-1.5 font-display text-sm font-bold text-white">
                           {holder.map_name} · {holder.gamemode_label}
@@ -612,19 +621,36 @@ export function RecordsView({ locale, onSelectPlayer, onOpenReport }: RecordsVie
                   </div>
 
                   {/* Match Context: Map + Date/Time */}
-                  {(holder.map_name || holder.created_at) && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/5 bg-black/25 px-2.5 py-1.5 text-[11px] text-slate-400">
-                      <span className="truncate font-medium text-slate-300">
-                        {holder.map_name}
-                        {holder.gamemode_label ? ` · ${holder.gamemode_label}` : ''}
-                      </span>
-                      {holder.created_at && (
-                        <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                          {formatDateTime(holder.created_at, locale)}
+                  {(holder.map_name || holder.created_at) &&
+                    (holder.report_id != null ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReport(holder.report_id!)}
+                        title={pt ? `Abrir Battle Report #${holder.report_id}` : `Open Battle Report #${holder.report_id}`}
+                        className="group mt-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-white/10 bg-black/25 px-2.5 py-1.5 text-left text-[11px] text-slate-400 transition hover:border-cyan-400/50 hover:bg-cyan-950/30"
+                      >
+                        <span className="truncate font-medium text-slate-300 transition group-hover:text-cyan-200 group-hover:underline">
+                          {holder.map_name}
+                          {holder.gamemode_label ? ` · ${holder.gamemode_label}` : ''}
                         </span>
-                      )}
-                    </div>
-                  )}
+                        <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-slate-400 group-hover:text-cyan-300">
+                          {holder.created_at && formatDateTime(holder.created_at, locale)}
+                          <ExternalLink className="h-2.5 w-2.5 opacity-60 transition group-hover:opacity-100" />
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/5 bg-black/25 px-2.5 py-1.5 text-[11px] text-slate-400">
+                        <span className="truncate font-medium text-slate-300">
+                          {holder.map_name}
+                          {holder.gamemode_label ? ` · ${holder.gamemode_label}` : ''}
+                        </span>
+                        {holder.created_at && (
+                          <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                            {formatDateTime(holder.created_at, locale)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
                 </div>
 
                 {/* Runners-up (#2 and #3) */}
@@ -666,6 +692,15 @@ export function RecordsView({ locale, onSelectPlayer, onOpenReport }: RecordsVie
                                     )}
                                   </button>
                                 </>
+                              ) : ru.report_id != null ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenReport(ru.report_id!)}
+                                  title={pt ? `Abrir Battle Report #${ru.report_id}` : `Open Battle Report #${ru.report_id}`}
+                                  className="truncate text-left text-slate-300 transition hover:text-cyan-300 hover:underline"
+                                >
+                                  {ru.map_name} · {ru.gamemode_label}
+                                </button>
                               ) : (
                                 <span className="truncate text-slate-300">
                                   {ru.map_name} · {ru.gamemode_label}

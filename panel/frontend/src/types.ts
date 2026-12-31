@@ -213,6 +213,7 @@ export interface PlayerDogtag {
   map_id: string
   map_name: string
   collected_at: string
+  report_id?: number | null
 }
 
 export interface PlayerProfileResponse {
@@ -243,6 +244,7 @@ export interface PlayerProfileResponse {
     last_seen: string
   } | null
   weapons: WeaponStat[]
+  dogtag_count?: number
   dogtags?: PlayerDogtag[]
   favorite_victim: { name: string; kills: number } | null
   nemesis: { name: string; kills: number } | null
@@ -384,6 +386,13 @@ export interface BattleReportSummary {
   highlights: BattleReportHighlights
 }
 
+export interface BattleReportDogtag {
+  victim_name: string
+  killer_name: string
+  count: number
+  last_collected_at: string
+}
+
 export interface BattleReportDetail extends BattleReportSummary {
   players: {
     us: BattleReportPlayer[]
@@ -391,6 +400,7 @@ export interface BattleReportDetail extends BattleReportSummary {
     unassigned: BattleReportPlayer[]
   }
   top_weapons: BattleReportWeapon[]
+  dogtags_lost?: BattleReportDogtag[]
 }
 
 export interface KillFeedEntry {

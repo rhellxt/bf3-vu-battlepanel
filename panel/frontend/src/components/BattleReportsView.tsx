@@ -23,6 +23,7 @@ interface BattleReportsViewProps {
   selectedReportId: number | null
   onSelectReport: (id: number | null) => void
   onSelectPlayer: (name: string) => void
+  onSelectWeapon?: (weaponId: string) => void
 }
 
 function fmtDuration(seconds: number): string {
@@ -71,6 +72,7 @@ export function BattleReportsView({
   selectedReportId,
   onSelectReport,
   onSelectPlayer,
+  onSelectWeapon,
 }: BattleReportsViewProps) {
   const pt = locale === 'pt-BR'
   const [reports, setReports] = useState<BattleReportSummary[]>([])
@@ -383,6 +385,7 @@ export function BattleReportsView({
         locale={locale}
         onClose={() => onSelectReport(null)}
         onSelectPlayer={onSelectPlayer}
+        onSelectWeapon={onSelectWeapon}
       />
     </section>
   )

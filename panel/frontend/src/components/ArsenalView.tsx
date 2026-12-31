@@ -9,6 +9,8 @@ import { getWeaponSpec } from '../weaponSpecs'
 interface ArsenalViewProps {
   locale: Locale
   onSelectPlayer: (name: string) => void
+  initialWeaponId?: string | null
+  onConsumeInitialWeapon?: () => void
 }
 
 const CATEGORY_ORDER = [
@@ -49,7 +51,12 @@ function categoryLabel(cat: string, pt: boolean): string {
   return map[cat] ?? cat
 }
 
-export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
+export function ArsenalView({
+  locale,
+  onSelectPlayer,
+  initialWeaponId,
+  onConsumeInitialWeapon,
+}: ArsenalViewProps) {
   const pt = locale === 'pt-BR'
   const [mode, setMode] = useState<'all' | 'pvp'>('all')
   const [data, setData] = useState<ArsenalResponse | null>(null)
@@ -87,6 +94,23 @@ export function ArsenalView({ locale, onSelectPlayer }: ArsenalViewProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [detailWeapon])
+
+  useEffect(() => {
+    if (!initialWeaponId || !data) return
+    const needle = initialWeaponId.trim().toLowerCase()
+    const match = data.weapons.find(
+      (w) => w.weapon_id.toLowerCase() === needle || w.weapon_name.toLowerCase() === needle,
+    )
+    if (match) {
+      setDetailWeapon(match)
+      onConsumeInitialWeapon?.()
+    } else if (mode !== 'all') {
+      setMode('all')
+    } else {
+      setSearch(initialWeaponId)
+      onConsumeInitialWeapon?.()
+    }
+  }, [initialWeaponId, data, mode, onConsumeInitialWeapon])
 
   const categories = useMemo(() => {
     if (!data) return []
