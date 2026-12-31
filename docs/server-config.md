@@ -72,6 +72,9 @@ Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `C
 
 ## Installed VU mods (`Admin/ModList.txt`)
 
+> For step-by-step installation and BattlePanel integration instructions (including server-side
+> patches in `mods/patches/`), see [docs/mods-integration.md](mods-integration.md).
+
 1. **`gameAdmin`** — In-game administration commands and permissions.
 2. **`BetterIngameAdmin`** — Enhanced in-game admin UI and controls.
 3. **`fun-bots`** — AI bots support for filling matches with fewer human players.
@@ -83,10 +86,14 @@ Current rotation covers 9 base BF3 maps across 4 gamemodes (`ConquestSmall0`, `C
    default per-map 4K artwork from jsDelivr CDN, enhanced with an optional RCON bridge
    (`vuloading.getConfig` / `vuloading.setConfig`) for live management of `vars.serverDescription`,
    loading rules, and custom per-map images directly from BattlePanel.
-6. **`vu-mapvote`** *(`muppet99/BF3-Mods-Votemap`, based on `n4gi0s/vu-mapvote`)* — Lightweight
-   end-of-round WebUI map voting mod (`mapvote.limit`, `mapvote.randomize`,
+6. **`vu-mapvote`** *(`muppet99/BF3-Mods-Votemap`, based on `n4gi0s/vu-mapvote`, patched locally)*
+   — Lightweight end-of-round WebUI map voting mod (`mapvote.limit`, `mapvote.randomize`,
    `mapvote.excludecurrentmap`, `mapvote.start`) allowing players to vote for the next map from
-   `MapList.txt`, controllable from BattlePanel's **Admin → AUTO-MSG & MAPVOTE** tab.
+   `MapList.txt`, controllable from BattlePanel's **Admin → AUTO-MSG & MAPVOTE** tab. Local server
+   patch (`ext/server/__init__.lua`): fixes `mapList.setNextMapIndex` positional RCON argument,
+   applies the leading map immediately on every vote, resets vote state on `Level:Destroy`, and
+   reduces `voteTime` from `52s` to `28s` so votes finalize before BF3's ~37s end-of-round
+   transition.
 
 ## Frostbite 2 RCON protocol overview
 

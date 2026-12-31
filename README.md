@@ -42,6 +42,20 @@ external database dependencies.
   - **Normal `admin`:** map switching, next-map queue, round restart/skip, in-game `admin.say`/`admin.yell` (plus optional fullscreen **Big Yell** via `BetterIngameAdmin` RCON bridge), player move/kill/kick/ban, `BanList` unban manager, `MapList` rotation editor (add/remove/reorder with BF3 map-mode compatibility filtering and shared admin MapList presets), self-service password change, and audit log.
   - **`superadmin`:** full access to **Fun-Bots live control** (1-click Easy/Medium/Hard/Insane presets, spawn/kill/kick, `SpawnMode`, `BotWeapon`, `BotKit`, `funbots.saveall`), Branding & Rules editor, 1-click Gameplay Presets & Special Mode Launchers (Gun Master, TDM, Conquest, CTF), live Frostbite/VU toggles, `modList.*` Mod Manager, raw Frostbite RCON console, Admin User Management, and an explicit BF3 Server Restart button (with online-player warning modal).
 
+## Supported Optional VU Mods
+
+BattlePanel works out of the box with any stock BF3 VU server over Frostbite 2 RCON. Installing
+optional Venice Unleashed mods unlocks additional live integrations (all gracefully optional):
+
+- **`BattlePanelTelemetry`** *(bundled in [`mods/BattlePanelTelemetry/`](mods/BattlePanelTelemetry/))* — Extended Battle Report telemetry (revives, longest kill/headshot distance, multi-kills, objective events, roadkills, individualized vehicles, and player kits).
+- **`fun-bots`** — Automatic anti-bot scoreboard/ranking separation + live difficulty presets (`Very Easy` to `Insane`) and bot management.
+- **`vu-mapvote`** — End-of-round WebUI map voting controlled from **Admin → AUTO-MSG & MAPVOTE** (patched server script in [`mods/patches/vu-mapvote/`](mods/patches/vu-mapvote/ext/server/__init__.lua)).
+- **`VU-Loading` (V10)** — Live 4K loading screen manager (rules + per-map artwork upload/URLs) via RCON bridge ([`mods/patches/vu-loading/`](mods/patches/vu-loading/ext/Server/__init__.lua)).
+- **`BetterIngameAdmin`** — Optional fullscreen **Big Yell** overlay via RCON bridge ([`mods/patches/better-ingame-admin/`](mods/patches/better-ingame-admin/bigyell-rcon-snippet.lua)).
+- **`gameAdmin`** — Standard in-game admin permissions alongside BattlePanel.
+
+See the step-by-step setup guide in **[Optional VU Mods Integration](docs/mods-integration.md)**.
+
 ## Quick Start (Docker Compose)
 
 1. Clone the repository and enter `panel/`:
@@ -127,6 +141,7 @@ cd panel/frontend && npm run build
 
 - [Architecture](docs/architecture.md)
 - [Server Configuration & Mods](docs/server-config.md)
+- [Optional VU Mods Integration](docs/mods-integration.md)
 - [Deployment & Hosting](docs/deployment.md)
 - [Development](docs/development.md)
 - [Troubleshooting & Known Problems](docs/troubleshooting.md)

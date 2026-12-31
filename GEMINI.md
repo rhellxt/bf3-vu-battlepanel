@@ -39,6 +39,7 @@ Core goals:
 | `context.md` | Gitignored private local infrastructure notes (host IP, container UUID, paths) |
 | `docs/` | Modular technical documentation (architecture, server config, deployment, troubleshooting) |
 | `mods/BattlePanelTelemetry/` | Optional server-side VU Lua mod exposing `bp.roundStats` over RCON for Battle Reports |
+| `mods/patches/` | Optional server-side Lua patches/RCON bridges for third-party VU mods (`vu-mapvote`, `VU-Loading`, `BetterIngameAdmin`) |
 | `panel/backend/` | FastAPI + SQLite backend, Frostbite 2 RCON client, anti-bot filter, monthly ranking collector, admin auth |
 | `panel/frontend/` | React + Vite + Tailwind CSS BF3 Tactical HUD frontend |
 | `panel/Dockerfile` | Multi-stage Docker build (React SPA + FastAPI runtime on `:8098`) |
@@ -126,6 +127,7 @@ in **Brazilian Portuguese**.
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | Understand system topology, RCON integration, web panel design, and auth boundaries |
 | [docs/server-config.md](docs/server-config.md) | Review BF3 VU `Startup.txt`, `MapList.txt`, `ModList.txt`, and installed VU mods |
+| [docs/mods-integration.md](docs/mods-integration.md) | Install and integrate optional VU mods (`BattlePanelTelemetry`, `fun-bots`, `vu-mapvote`, `VU-Loading`, `BetterIngameAdmin`, `gameAdmin`) |
 | [docs/deployment.md](docs/deployment.md) | Understand Pelican/Wine hosting, ports, `EA_TOKEN` activation, and NPM exposure |
 | [docs/development.md](docs/development.md) | Follow local development, testing, and repository conventions |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Diagnose crashes, `EACoreServer` / `EA_TOKEN` faults, RCON issues, and known problems |

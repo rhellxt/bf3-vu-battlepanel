@@ -4,6 +4,16 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Optional VU Mods Integration Guide & Server Patches (`docs/mods-integration.md`,
+  `mods/patches/`):** Added a complete integration guide documenting all optional VU mods supported
+  by BattlePanel (`BattlePanelTelemetry`, `fun-bots`, `vu-mapvote`, `VU-Loading`,
+  `BetterIngameAdmin`, `gameAdmin`) alongside versioned server-side Lua patches/RCON bridges in
+  `mods/patches/` (without bundling third-party mod distributions).
+- **VU-MapVote End-of-Round Fix:** Patched `vu-mapvote/ext/server/__init__.lua` on the BF3 server
+  to fix the `mapList.setNextMapIndex` positional RCON argument (`{ tostring(mapId - 1) }` instead
+  of `{ ['index'] = ... }`), apply the leading map immediately on each vote, clear vote state on
+  `Level:Destroy`, and lower `voteTime` from `52s` to `28s` so voting finishes before BF3's ~37s
+  end-of-round map transition.
 - **Server Arsenal Leaderboard Tab (`/arsenal`):** Added a global weapon & vehicle leaderboard
   (`GET /api/arsenal?mode=all|pvp`, `ArsenalView.tsx`) featuring category filters, search,
   Overall/PvP toggle, Battlelog weapon/vehicle renders, Top 3 clickable specialists per card,
