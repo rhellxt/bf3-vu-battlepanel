@@ -19,12 +19,18 @@ Timeline of changes for `bf3-vu-battlepanel`.
   - Added direct cross-navigation links from Battle Report **Top Weapons** and Player Dossier
     **Weapons** straight into the Arsenal detail modal, from **Favorite Victim / Nemesis** into the
     rival's Dossier, and from Records match-context bars into their Battle Reports.
-- **`VEManager` Runtime Night Mode Patch & Dark Night Preset (`mods/patches/vemanager/`):** Added
-  `!nightmode` (and optional `!nightmode <hour> [duration_min]`) admin chat command to toggle
-  `DN_APPLY_PATCHES` in memory across connected and joining clients (`VEManager:SetDNPatches` +
-  `Player:Authenticated` sync) and auto-apply night/time on `Level:Loaded`; updated `!disabletime`
-  to restore daylight and clear `DN_APPLY_PATCHES`; and added a darker tactical `DefaultNight.lua`
-  preset (`Tonemap` exposure floor, reduced moonlight/sky/envmaps and `CharacterLighting`).
+- **`VU-Loading` Info/Links Block & Right-Side Rules Card (`mods/patches/vu-loading/`, `vu_loading.py`,
+  `main.py`, `AdminVuLoadingManager.tsx`):** Split loading-screen text into a bottom-left **Info &
+  Links** list (`CONFIG.INFO` / `m_Info`) and a right-centered **Server Rules** card (`CONFIG.RULES`
+  / `m_Rules`) with updated `ui.vuic`, RCON bridge (`vuloading.getConfig` / `vuloading.setConfig`),
+  disk sync, and BattlePanel editor support.
+- **`VEManager` Runtime Night Mode Patch & Pitch-Black Tactical Night Preset
+  (`mods/patches/vemanager/`):** Added `!nightmode` (and optional `!nightmode <hour> [duration_min]`)
+  admin chat command to toggle `DN_APPLY_PATCHES` in memory across connected and joining clients
+  (`VEManager:SetDNPatches` + `Player:Authenticated` sync) and auto-apply night/time on
+  `Level:Loaded`; updated `!disabletime` to restore daylight and clear `DN_APPLY_PATCHES`; and tuned
+  `DefaultNight.lua` to pitch-black tactical darkness (`MaxExposure` `1.15`, `MiddleGray` `0.025`,
+  `CharacterLighting` disabled, near-zero moonlight/sky/envmaps/fog).
 - **Pelican `SERVER_NAME` Startup Sync (`main.py`, `AdminSettingsPanel.tsx`):** Extended
   `PUT /api/admin/panel-settings` so changing `vars.serverName` also syncs the `SERVER_NAME`
   startup variable via Pelican's Client API (`PUT /api/client/servers/{id}/startup/variable`) when
