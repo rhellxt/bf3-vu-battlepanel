@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Flame, Map as MapIcon, Users } from 'lucide-react'
+import { Activity, Map as MapIcon } from 'lucide-react'
 import { api } from '../api'
 import type { Locale } from '../i18n'
 import type { ActivityPoint, ActivitySummaryResponse } from '../types'
@@ -89,17 +89,6 @@ export function ActivityChartCard({ locale }: ActivityChartCardProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 font-mono text-[11px]">
-            <span className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-cyan-300">
-              <Flame className="h-3 w-3 text-[#f26b1d]" />
-              {pt ? 'Pico' : 'Peak'}: <strong>{data?.peak_humans ?? 0}</strong>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900/70 px-2 py-0.5 text-slate-300">
-              <Users className="h-3 w-3 text-slate-400" />
-              {pt ? 'Média' : 'Avg'}: <strong>{data?.avg_humans ?? 0}</strong>
-            </span>
-          </div>
-
           <div className="inline-flex overflow-hidden rounded border border-[#1f3549] bg-[#0a131c]">
             <button
               type="button"
