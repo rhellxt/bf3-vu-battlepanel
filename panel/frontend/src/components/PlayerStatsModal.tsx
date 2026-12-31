@@ -201,88 +201,122 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
 
               {/* Monthly Summary + Rivalries */}
               <div className="grid gap-3 md:grid-cols-3">
-                <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-3">
-                  <div className="flex items-center gap-1.5 font-display text-[11px] font-bold tracking-wider text-cyan-300 uppercase">
-                    <Award className="h-3.5 w-3.5" />
-                    {isPt ? 'Mês Atual' : 'Current Month'}
-                  </div>
-                  {monthly ? (
-                    <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-xs text-slate-300">
-                      <div className="flex items-baseline justify-between gap-1">
-                        <span className="text-slate-400">Score</span>
-                        <strong className="tabular-nums text-white">
-                          {monthly.score.toLocaleString(locale)}
-                        </strong>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-1">
-                        <span className="text-slate-400">SPM</span>
-                        <strong className="tabular-nums text-white">{monthly.spm}</strong>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-1">
-                        <span className="text-slate-400">{isPt ? 'Vitórias' : 'Wins'}</span>
-                        <strong className="tabular-nums text-white">{monthly.wins}</strong>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-1">
-                        <span className="text-slate-400">{isPt ? 'Tempo' : 'Time'}</span>
-                        <strong className="tabular-nums text-white">
-                          {fmtPlaytime(monthly.play_seconds)}
-                        </strong>
-                      </div>
-                      <div className="col-span-2 mt-0.5 flex items-baseline justify-between gap-2 border-t border-[#182b3c] pt-1.5 text-[11px] text-slate-400">
-                        <span className="truncate">
-                          {isPt ? 'K/D Geral (c/ bots)' : 'Overall K/D (w/ bots)'}
-                        </span>
-                        <strong className="shrink-0 whitespace-nowrap tabular-nums text-slate-200">
-                          {monthly.kills}/{monthly.deaths}{' '}
-                          <span className="text-cyan-300">
-                            ({(monthly.kills / Math.max(1, monthly.deaths)).toFixed(2)})
-                          </span>
-                        </strong>
-                      </div>
+                <div className="relative overflow-hidden rounded-lg border border-cyan-500/25 bg-gradient-to-br from-cyan-950/25 to-[#0a131c] p-3.5">
+                  <Award className="pointer-events-none absolute -right-2.5 -bottom-2.5 h-20 w-20 -rotate-6 text-cyan-400 opacity-10" />
+                  <div className="relative z-10">
+                    <div className="flex items-center gap-1.5 font-display text-[11px] font-bold tracking-wider text-cyan-300 uppercase">
+                      <Award className="h-3.5 w-3.5 shrink-0" />
+                      {isPt ? 'Mês Atual' : 'Current Month'}
                     </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500">—</p>
-                  )}
+                    {monthly ? (
+                      <div className="mt-2.5 space-y-2.5">
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                          <div>
+                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                              Score
+                            </div>
+                            <div className="font-mono text-sm font-bold tabular-nums text-white">
+                              {monthly.score.toLocaleString(locale)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                              SPM
+                            </div>
+                            <div className="font-mono text-sm font-bold tabular-nums text-white">
+                              {monthly.spm}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                              {isPt ? 'Vitórias' : 'Wins'}
+                            </div>
+                            <div className="font-mono text-sm font-bold tabular-nums text-white">
+                              {monthly.wins}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                              {isPt ? 'Tempo' : 'Time'}
+                            </div>
+                            <div className="font-mono text-sm font-bold tabular-nums text-white">
+                              {fmtPlaytime(monthly.play_seconds)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-[#182b3c] pt-2">
+                          <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                            {isPt ? 'K/D Geral (c/ bots)' : 'Overall K/D (w/ bots)'}
+                          </div>
+                          <div className="mt-0.5 flex items-baseline gap-2 font-mono tabular-nums">
+                            <span className="text-base font-bold text-cyan-300">
+                              {(monthly.kills / Math.max(1, monthly.deaths)).toFixed(2)}
+                            </span>
+                            <span className="text-xs text-slate-400">
+                              {monthly.kills}/{monthly.deaths}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-500">—</p>
+                    )}
+                  </div>
                 </div>
 
-                <div className="rounded-md border border-emerald-500/25 bg-emerald-950/15 p-3">
-                  <div className="flex items-center gap-1.5 font-display text-[11px] font-bold tracking-wider text-emerald-300 uppercase">
-                    <Target className="h-3.5 w-3.5" />
-                    {isPt ? 'Vítima Favorita' : 'Favorite Victim'}
-                  </div>
-                  {profile.favorite_victim ? (
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="font-semibold text-white">
-                        {profile.favorite_victim.name}
-                      </span>
-                      <span className="font-mono text-xs text-emerald-300">
-                        {profile.favorite_victim.kills} {isPt ? 'abates' : 'kills'}
-                      </span>
+                <div className="relative overflow-hidden rounded-lg border border-emerald-500/30 bg-gradient-to-br from-emerald-950/35 to-[#0a131c] p-3.5">
+                  <Target className="pointer-events-none absolute -right-2.5 -bottom-2.5 h-20 w-20 -rotate-6 text-emerald-400 opacity-15" />
+                  <div className="relative z-10 flex h-full flex-col justify-between pr-10">
+                    <div className="flex items-center gap-1.5 font-display text-[11px] font-bold tracking-wider text-emerald-300 uppercase">
+                      <Target className="h-3.5 w-3.5 shrink-0" />
+                      {isPt ? 'Vítima Favorita' : 'Favorite Victim'}
                     </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500">
-                      {isPt ? 'Sem rivalidade registrada' : 'No rivalry recorded yet'}
-                    </p>
-                  )}
+                    {profile.favorite_victim ? (
+                      <div className="mt-3">
+                        <div
+                          className="truncate font-display text-xl font-extrabold tracking-tight text-white"
+                          title={profile.favorite_victim.name}
+                        >
+                          {profile.favorite_victim.name}
+                        </div>
+                        <div className="mt-1 font-mono text-xs font-semibold text-emerald-300">
+                          {profile.favorite_victim.kills} {isPt ? 'abates' : 'kills'}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-xs text-slate-500">
+                        {isPt ? 'Sem rivalidade registrada' : 'No rivalry recorded yet'}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
-                <div className="rounded-md border border-red-500/25 bg-red-950/15 p-3">
-                  <div className="flex items-center gap-1.5 font-display text-[11px] font-bold tracking-wider text-red-300 uppercase">
-                    <Skull className="h-3.5 w-3.5" />
-                    {isPt ? 'Nêmesis' : 'Nemesis'}
-                  </div>
-                  {profile.nemesis ? (
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="font-semibold text-white">{profile.nemesis.name}</span>
-                      <span className="font-mono text-xs text-red-300">
-                        {profile.nemesis.kills} {isPt ? 'mortes' : 'deaths'}
-                      </span>
+                <div className="relative overflow-hidden rounded-lg border border-red-500/30 bg-gradient-to-br from-red-950/35 to-[#0a131c] p-3.5">
+                  <Skull className="pointer-events-none absolute -right-2.5 -bottom-2.5 h-20 w-20 -rotate-6 text-red-400 opacity-15" />
+                  <div className="relative z-10 flex h-full flex-col justify-between pr-10">
+                    <div className="flex items-center gap-1.5 font-display text-[11px] font-bold tracking-wider text-red-300 uppercase">
+                      <Skull className="h-3.5 w-3.5 shrink-0" />
+                      {isPt ? 'Nêmesis' : 'Nemesis'}
                     </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500">
-                      {isPt ? 'Sem nêmesis registrado' : 'No nemesis recorded yet'}
-                    </p>
-                  )}
+                    {profile.nemesis ? (
+                      <div className="mt-3">
+                        <div
+                          className="truncate font-display text-xl font-extrabold tracking-tight text-white"
+                          title={profile.nemesis.name}
+                        >
+                          {profile.nemesis.name}
+                        </div>
+                        <div className="mt-1 font-mono text-xs font-semibold text-red-300">
+                          {profile.nemesis.kills} {isPt ? 'mortes' : 'deaths'}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-xs text-slate-500">
+                        {isPt ? 'Sem nêmesis registrado' : 'No nemesis recorded yet'}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 
