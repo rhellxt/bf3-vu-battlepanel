@@ -93,16 +93,23 @@ and player vehicle/weapon stats.
 1. Download `vu-mapvote` from
    [muppet99/BF3-Mods-Votemap](https://github.com/muppet99/BF3-Mods-Votemap) into
    `Admin/Mods/vu-mapvote/`.
-2. **Apply the BattlePanel server patch** by replacing
-   `Admin/Mods/vu-mapvote/ext/server/__init__.lua` with
-   [`mods/patches/vu-mapvote/ext/server/__init__.lua`](../mods/patches/vu-mapvote/ext/server/__init__.lua).
-   - **Why this patch is strongly recommended:**
+2. **Apply the BattlePanel server & client patches** by replacing:
+   - `Admin/Mods/vu-mapvote/ext/server/__init__.lua` with
+     [`mods/patches/vu-mapvote/ext/server/__init__.lua`](../mods/patches/vu-mapvote/ext/server/__init__.lua)
+   - `Admin/Mods/vu-mapvote/ext/client/__init__.lua` with
+     [`mods/patches/vu-mapvote/ext/client/__init__.lua`](../mods/patches/vu-mapvote/ext/client/__init__.lua)
+   - **Why these patches are strongly recommended:**
      - Fixes `RCON:SendCommand('mapList.setNextMapIndex', ...)` to pass a positional Lua array
        (`{ tostring(mapId - 1) }`) instead of a keyed table (`{ ['index'] = ... }`).
      - Applies the leading map immediately on every player vote so votes are honored even if the
        server transitions to the next map quickly.
-     - Reduces `voteTime` from `52s` to `28s` so voting finishes and displays the winner before
-       BF3's ~37s end-of-round transition.
+     - Sets server `voteTime` to `34s`, reduces the client UI open delay from `10s` to `4s`, and
+       aligns the on-screen countdown to `30s` (pair with `vars.endOfRoundTime 35 4 4` in
+       `Startup.txt` when running `BetterIngameAdmin`, whose default `15 4 4` EOR cuts the window
+       to ~26s).
+     - Removes the `F1` keybind (prevents conflicts with vehicle seat 1 selection), hides the
+       `"Press F1 to open"` banner, shows the vote menu only at end-of-round, and injects a
+       clickable **`X CLOSE`** button inside the menu footer.
      - Resets voting state cleanly on `Level:Destroy`.
 3. Add `vu-mapvote` to `Admin/ModList.txt`.
 4. *(Optional)* Add defaults to `Admin/Startup.txt` (BattlePanel can also change these live):
@@ -110,10 +117,11 @@ and player vehicle/weapon stats.
    mapvote.limit 6
    mapvote.randomize true
    mapvote.excludecurrentmap true
+   vars.endOfRoundTime 35 4 4
    ```
 5. Restart the BF3 VU server and verify in logs:
    ```text
-   [VeniceEXT][vu-mapvote] MapVote server loaded (voteTime=28s)
+   [VeniceEXT][vu-mapvote] MapVote server loaded (voteTime=34s)
    ```
 
 ### Features in BattlePanel

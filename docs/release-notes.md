@@ -4,6 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **VU-MapVote EOR Timing & Client UI Patch (`mods/patches/vu-mapvote/`):** Resolved end-of-round
+  voting cutoffs caused by `BetterIngameAdmin`'s default `15 4 4` (~26s) EOR window combined with
+  `vu-mapvote`'s `10s` UI open delay: added `vars.endOfRoundTime 35 4 4` (~45s EOR) and set server
+  `voteTime = 34s`. Added a client patch (`ext/client/__init__.lua`) that removes the `F1` keybind
+  (avoiding vehicle seat conflicts), hides the `"Press F1 to open"` banner, opens the UI 4s after
+  round end with a synchronized `30s` countdown, and injects a clickable **`X CLOSE`** button.
 - **Collected Dogtags Tracker & Dossier Drawer (`player_dogtags`):** Added real-time SQLite
   dogtag collection history (`victim_name`, `weapon_name`, `map_id`, `map_name`, `collected_at`)
   for human-vs-human melee kills in `RconEventListener` / `RankingStore`, exposed in

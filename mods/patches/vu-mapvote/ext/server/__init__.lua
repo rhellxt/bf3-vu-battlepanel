@@ -197,7 +197,7 @@ end)
 -- ── Vote countdown ─────────────────────────────────────────────────────────
 
 currentVoteTime = 0
-voteTime = 28
+voteTime = 34
 
 Events:Subscribe('Engine:Update', function(delta, simulationDelta)
     if votingActive == false then return end
