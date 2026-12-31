@@ -105,7 +105,7 @@ See the step-by-step setup guide in **[Optional VU Mods Integration](docs/mods-i
 | `SERVER_SUBTITLE` | `VENICE UNLEASHED · DEDICATED SERVER 60Hz` | Subtitle shown under the header title |
 | `SERVER_JOIN_ADDRESS` | `bf3.example.org:7948` | Public join address displayed to players |
 | `SERVER_TICKRATE` | `60Hz` | Server tickrate badge |
-| `SERVER_VU_VERSION` | `VU 1.0.0` | Venice Unleashed version label |
+| `SERVER_VU_VERSION` | `VU` | Offline fallback label (live VU build, e.g. `VU #21102`, is auto-detected from RCON `version`) |
 | `SERVER_MODS` | `gameAdmin,BetterIngameAdmin,fun-bots` | Comma-separated active mods shown in Rules & Info |
 | `SERVER_RULES` | *(built-in defaults)* | Optional pipe-separated (`\|`) custom community rules |
 | `FOOTER_TEXT` | *(auto)* | Optional custom footer line |

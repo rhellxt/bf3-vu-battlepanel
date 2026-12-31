@@ -4,6 +4,11 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **VU Version Fallback Cleanup (`README.md`, `.env.example`, `config.py`, `Header.tsx`):**
+  Replaced the fictitious `VU 1.0.0` default with neutral `VU` and clarified in the docs that
+  `SERVER_VU_VERSION` is only an offline fallback since the live VU build (e.g. `VU #21102`) is
+  auto-detected via RCON `version`.
+
 - **Anti-Vehicle Highlight Copy (`BattleReportModal.tsx`):** Clarified the `anti_vehicle`
   highlight subtitle in both locales (`N inimigos em veículos` / `N enemies in vehicles`, with
   proper singular/plural) so it accurately describes killing enemies inside vehicles rather than

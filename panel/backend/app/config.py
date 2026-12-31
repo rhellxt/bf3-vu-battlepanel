@@ -106,7 +106,7 @@ def load_settings() -> Settings:
         ),
         server_join_address=os.getenv("SERVER_JOIN_ADDRESS", "bf3.example.org:7948"),
         server_tickrate=os.getenv("SERVER_TICKRATE", "60Hz"),
-        server_vu_version=os.getenv("SERVER_VU_VERSION", "VU 1.0.0"),
+        server_vu_version=os.getenv("SERVER_VU_VERSION", "VU"),
         server_mods=mods,
         server_rules=rules,
         footer_text=os.getenv("FOOTER_TEXT", "").strip(),
