@@ -101,17 +101,40 @@ export function MatchCard({ status, t }: MatchCardProps) {
 
         <svg
           viewBox="0 0 120 120"
-          className="pointer-events-none absolute right-2 top-1/2 h-20 w-20 -translate-y-1/2 opacity-75"
+          className="pointer-events-none absolute right-2 top-1/2 h-20 w-20 -translate-y-1/2 opacity-80"
           aria-hidden="true"
         >
+          <defs>
+            <linearGradient id="bpRadarCone" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.02" />
+              <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.32" />
+            </linearGradient>
+          </defs>
           <circle cx="60" cy="60" r="48" fill="rgba(14, 116, 144, 0.14)" stroke="#22d3ee" strokeOpacity="0.45" strokeWidth="1" />
           <circle cx="60" cy="60" r="32" fill="none" stroke="#22d3ee" strokeOpacity="0.35" strokeWidth="1" />
           <circle cx="60" cy="60" r="16" fill="none" stroke="#22d3ee" strokeOpacity="0.35" strokeWidth="1" />
           <line x1="60" y1="10" x2="60" y2="110" stroke="#22d3ee" strokeOpacity="0.3" strokeWidth="1" />
           <line x1="10" y1="60" x2="110" y2="60" stroke="#22d3ee" strokeOpacity="0.3" strokeWidth="1" />
-          <path d="M60 60 L96 34 A48 48 0 0 1 108 60 Z" fill="#22d3ee" fillOpacity="0.22" />
-          <circle cx="78" cy="46" r="2.5" fill="#22d3ee" />
-          <circle cx="44" cy="70" r="2.5" fill="#f26b1d" />
+          <g className={status?.online ? 'bp-radar-sweep' : undefined}>
+            <path d="M60 60 L96 34 A48 48 0 0 1 108 60 Z" fill="url(#bpRadarCone)" />
+            <line x1="60" y1="60" x2="108" y2="60" stroke="#22d3ee" strokeOpacity="0.7" strokeWidth="1.2" />
+          </g>
+          <circle
+            cx="78"
+            cy="46"
+            r="2.5"
+            fill="#22d3ee"
+            className={status?.online ? 'bp-radar-blip' : undefined}
+            style={status?.online ? { animationDelay: '-0.5s' } : undefined}
+          />
+          <circle
+            cx="44"
+            cy="70"
+            r="2.5"
+            fill="#f26b1d"
+            className={status?.online ? 'bp-radar-blip' : undefined}
+            style={status?.online ? { animationDelay: '-2.65s' } : undefined}
+          />
           <circle cx="60" cy="60" r="2.5" fill="#e2e8f0" />
         </svg>
 

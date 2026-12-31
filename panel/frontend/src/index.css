@@ -95,4 +95,40 @@
       opacity: 1;
     }
   }
+  .bp-radar-sweep,
+  .bp-radar-blip {
+    animation: none !important;
+  }
+}
+
+/* Tactical HUD radar sweep & phosphor blips */
+@keyframes bp-radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bp-radar-blip {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  8% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.55;
+  }
+}
+
+.bp-radar-sweep {
+  transform-origin: 60px 60px;
+  animation: bp-radar-sweep 4.5s linear infinite;
+}
+
+.bp-radar-blip {
+  animation: bp-radar-blip 4.5s ease-out infinite;
 }
