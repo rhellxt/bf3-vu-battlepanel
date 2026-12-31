@@ -207,31 +207,38 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
                     {isPt ? 'Mês Atual' : 'Current Month'}
                   </div>
                   {monthly ? (
-                    <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-xs text-slate-300">
-                      <span>
-                        Score:{' '}
-                        <strong className="text-white">
+                    <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-xs text-slate-300">
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="text-slate-400">Score</span>
+                        <strong className="tabular-nums text-white">
                           {monthly.score.toLocaleString(locale)}
                         </strong>
-                      </span>
-                      <span>
-                        SPM: <strong className="text-white">{monthly.spm}</strong>
-                      </span>
-                      <span>
-                        {isPt ? 'Vitórias' : 'Wins'}:{' '}
-                        <strong className="text-white">{monthly.wins}</strong>
-                      </span>
-                      <span>
-                        {isPt ? 'Tempo' : 'Time'}:{' '}
-                        <strong className="text-white">{fmtPlaytime(monthly.play_seconds)}</strong>
-                      </span>
-                      <span className="col-span-2 border-t border-[#182b3c] pt-1 text-[11px] text-slate-400">
-                        {isPt ? 'K/D Geral (c/ bots): ' : 'Overall K/D (w/ bots): '}
-                        <strong className="text-slate-200">
-                          {monthly.kills}/{monthly.deaths} (
-                          {(monthly.kills / Math.max(1, monthly.deaths)).toFixed(2)})
+                      </div>
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="text-slate-400">SPM</span>
+                        <strong className="tabular-nums text-white">{monthly.spm}</strong>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="text-slate-400">{isPt ? 'Vitórias' : 'Wins'}</span>
+                        <strong className="tabular-nums text-white">{monthly.wins}</strong>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="text-slate-400">{isPt ? 'Tempo' : 'Time'}</span>
+                        <strong className="tabular-nums text-white">
+                          {fmtPlaytime(monthly.play_seconds)}
                         </strong>
-                      </span>
+                      </div>
+                      <div className="col-span-2 mt-0.5 flex items-baseline justify-between gap-2 border-t border-[#182b3c] pt-1.5 text-[11px] text-slate-400">
+                        <span className="truncate">
+                          {isPt ? 'K/D Geral (c/ bots)' : 'Overall K/D (w/ bots)'}
+                        </span>
+                        <strong className="shrink-0 whitespace-nowrap tabular-nums text-slate-200">
+                          {monthly.kills}/{monthly.deaths}{' '}
+                          <span className="text-cyan-300">
+                            ({(monthly.kills / Math.max(1, monthly.deaths)).toFixed(2)})
+                          </span>
+                        </strong>
+                      </div>
                     </div>
                   ) : (
                     <p className="mt-2 text-xs text-slate-500">—</p>
