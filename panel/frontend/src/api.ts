@@ -52,8 +52,21 @@ export const api = {
   },
   getPlayerStats: (playerName: string) =>
     request<PlayerProfileResponse>(`/api/players/${encodeURIComponent(playerName)}/stats`),
-  getReports: (limit = 20) =>
-    request<{ entries: BattleReportSummary[] }>(`/api/reports?limit=${limit}`),
+  getReports: (opts?: { limit?: number; page?: number; month?: string | null }) => {
+    const params = new URLSearchParams()
+    params.set('limit', String(opts?.limit ?? 15))
+    params.set('page', String(opts?.page ?? 1))
+    if (opts?.month) params.set('month', opts.month)
+    return request<{
+      entries: BattleReportSummary[]
+      total: number
+      page: number
+      page_size: number
+      total_pages: number
+      month: string | null
+      available_months: string[]
+    }>(`/api/reports?${params.toString()}`)
+  },
   getReportDetail: (reportId: number) =>
     request<BattleReportDetail>(`/api/reports/${reportId}`),
   getArsenal: (mode: 'all' | 'pvp' = 'all') =>

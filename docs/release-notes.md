@@ -4,6 +4,10 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Battle Reports Month Filter & Pagination (`db.py`, `main.py`, `BattleReportsView.tsx`):**
+  Added server-side month filtering (`GET /api/reports?month=YYYY-MM&page=1&limit=15`, returning
+  `available_months`, `total`, and `total_pages`) and a 15-per-page paginated UI with a month
+  dropdown selector in the Battle Reports view.
 - **Left-to-Right Section Transitions (`index.css`, `App.tsx`, `AdminSettingsPanel.tsx`):** Added
   smooth left-to-right slide-and-fade entrance animations (`bp-section-enter`, respecting
   `prefers-reduced-motion`) across all top-level navigation tabs and Admin Panel sub-sections.

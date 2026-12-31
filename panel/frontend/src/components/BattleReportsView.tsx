@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Award,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Crosshair,
   FileText,
@@ -13,6 +16,7 @@ import { api } from '../api'
 import type { Locale } from '../i18n'
 import type { BattleReportSummary } from '../types'
 import { BattleReportModal } from './BattleReportModal'
+import { SectionReveal } from './SectionReveal'
 
 interface BattleReportsViewProps {
   locale: Locale
@@ -43,6 +47,25 @@ function fmtDateTime(iso: string, locale: Locale): string {
   }
 }
 
+function formatMonthLabel(ym: string, locale: Locale): string {
+  const parts = ym.split('-')
+  if (parts.length !== 2) return ym
+  const year = Number(parts[0])
+  const monthIdx = Number(parts[1]) - 1
+  if (!Number.isFinite(year) || !Number.isFinite(monthIdx)) return ym
+  try {
+    const label = new Date(year, monthIdx, 1).toLocaleDateString(
+      locale === 'pt-BR' ? 'pt-BR' : 'en-US',
+      { month: 'long', year: 'numeric' },
+    )
+    return label.charAt(0).toUpperCase() + label.slice(1)
+  } catch {
+    return ym
+  }
+}
+
+const PAGE_SIZE = 15
+
 export function BattleReportsView({
   locale,
   selectedReportId,
@@ -51,24 +74,64 @@ export function BattleReportsView({
 }: BattleReportsViewProps) {
   const pt = locale === 'pt-BR'
   const [reports, setReports] = useState<BattleReportSummary[]>([])
+  const [availableMonths, setAvailableMonths] = useState<string[]>([])
+  const [selectedMonth, setSelectedMonth] = useState<string>('')
+  const [initializedMonth, setInitializedMonth] = useState(false)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
   const [loading, setLoading] = useState(true)
   const [failedImgs, setFailedImgs] = useState<Record<number, boolean>>({})
 
-  const loadReports = useCallback(async () => {
-    setLoading(true)
-    try {
-      const data = await api.getReports(30)
-      setReports(data.entries)
-    } catch {
-      // keep existing list
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const loadReports = useCallback(
+    async (targetPage: number, targetMonth: string) => {
+      setLoading(true)
+      try {
+        const data = await api.getReports({
+          limit: PAGE_SIZE,
+          page: targetPage,
+          month: targetMonth || null,
+        })
+        setReports(data.entries)
+        setTotal(data.total ?? data.entries.length)
+        setTotalPages(Math.max(1, data.total_pages ?? 1))
+        setPage(data.page ?? targetPage)
+        if (Array.isArray(data.available_months)) {
+          setAvailableMonths(data.available_months)
+          if (!initializedMonth && !targetMonth && data.available_months.length > 0) {
+            setInitializedMonth(true)
+            setSelectedMonth(data.available_months[0])
+            return
+          }
+        }
+        setInitializedMonth(true)
+      } catch {
+        // keep existing list
+      } finally {
+        setLoading(false)
+      }
+    },
+    [initializedMonth],
+  )
 
   useEffect(() => {
-    void loadReports()
-  }, [loadReports])
+    void loadReports(page, selectedMonth)
+  }, [loadReports, page, selectedMonth])
+
+  const handleMonthChange = (nextMonth: string) => {
+    setSelectedMonth(nextMonth)
+    setPage(1)
+  }
+
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalPages))
+    if (clamped === page) return
+    setPage(clamped)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const startIdx = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
+  const endIdx = Math.min(total, page * PAGE_SIZE)
 
   return (
     <section className="space-y-4">
@@ -87,14 +150,37 @@ export function BattleReportsView({
           </p>
         </div>
 
-        <button
-          onClick={() => void loadReports()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#24415a] bg-[#0e1b29] px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          {pt ? 'Atualizar' : 'Refresh'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {availableMonths.length > 0 && (
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-[#24415a] bg-[#0a141f] px-2.5 py-1.5 text-xs text-slate-200">
+              <Calendar className="h-3.5 w-3.5 text-cyan-400" />
+              <select
+                value={selectedMonth}
+                onChange={(e) => handleMonthChange(e.target.value)}
+                aria-label={pt ? 'Filtrar por mês' : 'Filter by month'}
+                className="bg-transparent font-mono text-xs font-semibold text-slate-100 outline-none cursor-pointer"
+              >
+                <option value="" className="bg-[#0b1622] text-slate-100">
+                  {pt ? 'Todos os meses' : 'All months'}
+                </option>
+                {availableMonths.map((ym) => (
+                  <option key={ym} value={ym} className="bg-[#0b1622] text-slate-100">
+                    {formatMonthLabel(ym, locale)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <button
+            onClick={() => void loadReports(page, selectedMonth)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#24415a] bg-[#0e1b29] px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {pt ? 'Atualizar' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
       {!loading && reports.length === 0 ? (
@@ -110,8 +196,10 @@ export function BattleReportsView({
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {reports.map((r) => {
+        <>
+          <SectionReveal key={`${selectedMonth || 'all'}-${page}`}>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {reports.map((r) => {
             const winnerText =
               r.winning_team === 1
                 ? pt
@@ -235,7 +323,59 @@ export function BattleReportsView({
               </button>
             )
           })}
-        </div>
+            </div>
+          </SectionReveal>
+
+          {total > 0 && (
+            <div className="hud-card flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-xs text-slate-300">
+              <span className="font-mono text-[11px] text-slate-400">
+                {pt
+                  ? `Mostrando ${startIdx}–${endIdx} de ${total} relatório${total === 1 ? '' : 's'}`
+                  : `Showing ${startIdx}–${endIdx} of ${total} report${total === 1 ? '' : 's'}`}
+              </span>
+
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={page <= 1 || loading}
+                    onClick={() => handlePageChange(page - 1)}
+                    className="inline-flex items-center gap-1 rounded border border-[#24415a] bg-[#0e1b29] px-2.5 py-1 font-mono text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    {pt ? 'Anterior' : 'Prev'}
+                  </button>
+
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
+                    <button
+                      key={pNum}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handlePageChange(pNum)}
+                      className={`min-w-[28px] rounded border px-2 py-1 font-mono text-[11px] font-semibold transition ${
+                        pNum === page
+                          ? 'border-[#f26b1d] bg-[#f26b1d] text-white'
+                          : 'border-[#1f3549] bg-[#0a141f] text-slate-300 hover:border-cyan-400/50 hover:text-white'
+                      }`}
+                    >
+                      {pNum}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    disabled={page >= totalPages || loading}
+                    onClick={() => handlePageChange(page + 1)}
+                    className="inline-flex items-center gap-1 rounded border border-[#24415a] bg-[#0e1b29] px-2.5 py-1 font-mono text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-40"
+                  >
+                    {pt ? 'Próxima' : 'Next'}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       <BattleReportModal

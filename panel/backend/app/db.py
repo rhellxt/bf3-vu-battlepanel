@@ -1132,21 +1132,67 @@ class RankingStore:
         elapsed = (datetime.now(timezone.utc) - created).total_seconds()
         return 0 <= elapsed < within_seconds
 
-    def list_battle_reports(self, limit: int = 20) -> list[dict[str, Any]]:
-        safe = max(1, min(limit, 100))
+    def get_available_report_months(self) -> list[str]:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
-                       duration_seconds, winning_team, us_tickets, ru_tickets,
-                       human_count, bot_count, mvp_name, mvp_score,
-                       telemetry_source, report_json
+                SELECT DISTINCT substr(created_at, 1, 7) AS ym
                 FROM battle_reports
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (safe,),
+                WHERE length(created_at) >= 7
+                ORDER BY ym DESC
+                """
             ).fetchall()
+        return [str(r["ym"]) for r in rows if r["ym"]]
+
+    def count_battle_reports(self, month: str | None = None) -> int:
+        clean_month = (month or "").strip()
+        with self._lock, self._connect() as conn:
+            if len(clean_month) == 7 and clean_month[4] == "-":
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM battle_reports WHERE substr(created_at, 1, 7) = ?",
+                    (clean_month,),
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) AS cnt FROM battle_reports").fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def list_battle_reports(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        month: str | None = None,
+    ) -> list[dict[str, Any]]:
+        safe = max(1, min(limit, 100))
+        safe_offset = max(0, int(offset))
+        clean_month = (month or "").strip()
+        with self._lock, self._connect() as conn:
+            if len(clean_month) == 7 and clean_month[4] == "-":
+                rows = conn.execute(
+                    """
+                    SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
+                           duration_seconds, winning_team, us_tickets, ru_tickets,
+                           human_count, bot_count, mvp_name, mvp_score,
+                           telemetry_source, report_json
+                    FROM battle_reports
+                    WHERE substr(created_at, 1, 7) = ?
+                    ORDER BY id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (clean_month, safe, safe_offset),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, created_at, map_id, map_name, gamemode, gamemode_label,
+                           duration_seconds, winning_team, us_tickets, ru_tickets,
+                           human_count, bot_count, mvp_name, mvp_score,
+                           telemetry_source, report_json
+                    FROM battle_reports
+                    ORDER BY id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (safe, safe_offset),
+                ).fetchall()
 
         results: list[dict[str, Any]] = []
         for row in rows:

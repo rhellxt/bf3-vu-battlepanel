@@ -538,9 +538,30 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         return build_maps_catalog()
 
     @app.get("/api/reports")
-    def get_battle_reports(limit: int = 20) -> dict[str, Any]:
+    def get_battle_reports(
+        limit: int = 15,
+        page: int = 1,
+        month: str | None = None,
+    ) -> dict[str, Any]:
         safe_limit = max(1, min(limit, 50))
-        return {"entries": store.list_battle_reports(limit=safe_limit)}
+        safe_page = max(1, page)
+        clean_month = (month or "").strip() or None
+        if clean_month and (len(clean_month) != 7 or clean_month[4] != "-"):
+            clean_month = None
+        total = store.count_battle_reports(month=clean_month)
+        total_pages = max(1, (total + safe_limit - 1) // safe_limit)
+        if safe_page > total_pages:
+            safe_page = total_pages
+        offset = (safe_page - 1) * safe_limit
+        return {
+            "entries": store.list_battle_reports(limit=safe_limit, offset=offset, month=clean_month),
+            "total": total,
+            "page": safe_page,
+            "page_size": safe_limit,
+            "total_pages": total_pages,
+            "month": clean_month,
+            "available_months": store.get_available_report_months(),
+        }
 
     @app.get("/api/reports/{report_id}")
     def get_battle_report_detail(report_id: int) -> dict[str, Any]:
