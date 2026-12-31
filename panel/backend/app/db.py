@@ -167,6 +167,13 @@ class RankingStore:
 
                 CREATE INDEX IF NOT EXISTS idx_server_activity_time
                     ON server_activity (recorded_at DESC);
+
+                CREATE TABLE IF NOT EXISTS player_countries (
+                    player_key TEXT PRIMARY KEY,
+                    player_name TEXT NOT NULL,
+                    country_code TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             # Idempotent schema migration for monthly PvP K/D tracking
@@ -359,11 +366,13 @@ class RankingStore:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT player_key, player_name, kills, deaths, pvp_kills, pvp_deaths,
-                       score, play_seconds, wins, last_seen
-                FROM monthly_stats
-                WHERE month = ?
-                ORDER BY score DESC, kills DESC, player_name ASC
+                SELECT m.player_key, m.player_name, m.kills, m.deaths, m.pvp_kills, m.pvp_deaths,
+                       m.score, m.play_seconds, m.wins, m.last_seen,
+                       COALESCE(c.country_code, '') AS country_code
+                FROM monthly_stats m
+                LEFT JOIN player_countries c ON c.player_key = lower(m.player_name)
+                WHERE m.month = ?
+                ORDER BY m.score DESC, m.kills DESC, m.player_name ASC
                 LIMIT ?
                 """,
                 (target, limit),
@@ -377,6 +386,7 @@ class RankingStore:
                 {
                     "rank": rank_idx,
                     "name": row["player_name"],
+                    "country_code": str(row["country_code"] or ""),
                     "kills": row["kills"],
                     "deaths": row["deaths"],
                     "pvp_kills": int(row["pvp_kills"]),
@@ -389,6 +399,42 @@ class RankingStore:
                 }
             )
         return result
+
+    def set_player_country(self, player_name: str, country_code: str) -> None:
+        key = player_name.strip().lower()
+        code = country_code.strip().upper()
+        if not key or len(code) != 2 or not code.isalpha():
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO player_countries (player_key, player_name, country_code, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(player_key) DO UPDATE SET
+                    player_name = excluded.player_name,
+                    country_code = excluded.country_code,
+                    updated_at = excluded.updated_at
+                """,
+                (key, player_name.strip(), code, now),
+            )
+
+    def get_player_countries_map(self, player_names: list[str] | None = None) -> dict[str, str]:
+        with self._lock, self._connect() as conn:
+            if player_names is not None:
+                keys = [n.strip().lower() for n in player_names if n and n.strip()]
+                if not keys:
+                    return {}
+                placeholders = ",".join("?" for _ in keys)
+                rows = conn.execute(
+                    f"SELECT player_key, country_code FROM player_countries WHERE player_key IN ({placeholders})",
+                    keys,
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT player_key, country_code FROM player_countries"
+                ).fetchall()
+        return {str(r["player_key"]): str(r["country_code"] or "") for r in rows}
 
     def get_available_ranking_months(self) -> list[str]:
         current = current_month_key()
@@ -795,6 +841,11 @@ class RankingStore:
                 (key,),
             ).fetchall()
 
+            country_row = conn.execute(
+                "SELECT country_code FROM player_countries WHERE player_key = ?",
+                (key,),
+            ).fetchone()
+
         display_name = (
             (combat["player_name"] if combat else None)
             or (monthly["player_name"] if monthly else None)
@@ -863,6 +914,7 @@ class RankingStore:
 
         return {
             "player_name": display_name,
+            "country_code": str(country_row["country_code"] or "") if country_row else "",
             "has_combat_data": combat is not None,
             "combat": {
                 "kills": kills,

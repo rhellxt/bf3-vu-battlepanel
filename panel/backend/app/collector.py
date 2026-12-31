@@ -12,6 +12,7 @@ from typing import Any, Callable
 from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemetry
 from .config import Settings
 from .db import RankingStore, current_month_key
+from .geoip import GeoIpResolver
 from .rcon import FrostbiteRconClient, RconError
 
 logger = logging.getLogger("bf3panel.collector")
@@ -41,10 +42,17 @@ class _PlayerPrevState:
 class ServerCollector:
     """Polls Frostbite RCON periodically, caches live state, and updates monthly rankings."""
 
-    def __init__(self, settings: Settings, store: RankingStore, rcon: FrostbiteRconClient) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        store: RankingStore,
+        rcon: FrostbiteRconClient,
+        geoip: GeoIpResolver | None = None,
+    ) -> None:
         self._settings = settings
         self._store = store
         self._rcon = rcon
+        self._geoip = geoip or GeoIpResolver()
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -176,7 +184,21 @@ class ServerCollector:
             if is_bot_player(p, self._settings.bot_prefixes):
                 bots.append(p)
             else:
-                humans.append(p)
+                humans.append(dict(p))
+
+        player_ips = raw.get("player_ips") or {}
+        stored_countries = self._store.get_player_countries_map([p["name"] for p in humans]) if humans else {}
+        for p in humans:
+            p_key = str(p.get("name") or "").strip().lower()
+            raw_ip = str(player_ips.get(p_key) or "").strip()
+            resolved = ""
+            if raw_ip:
+                resolved = self._geoip.lookup_async(
+                    p["name"],
+                    raw_ip,
+                    on_resolved=self._store.set_player_country,
+                )
+            p["country_code"] = resolved or stored_countries.get(p_key, "")
 
         self._accumulate_monthly_stats(server, humans, now, bot_count=len(bots))
         self._maybe_record_activity(server, len(humans), len(bots), now)

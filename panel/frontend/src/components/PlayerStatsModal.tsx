@@ -1,3 +1,4 @@
+import { CountryFlag } from './CountryFlag'
 import {
   Award,
   Check,
@@ -122,7 +123,10 @@ export function PlayerStatsModal({ playerName, locale, onClose }: PlayerStatsMod
             <Crosshair className="h-5 w-5 text-[#f26b1d]" />
             <div>
               <h2 className="hud-title text-base font-bold tracking-wider text-white">
-                {profile?.player_name ?? playerName}
+                <span className="inline-flex items-center gap-2">
+                  <CountryFlag code={profile?.country_code} className="h-4 w-6" />
+                  <span>{profile?.player_name ?? playerName}</span>
+                </span>
               </h2>
               <p className="font-mono text-[10px] tracking-wider text-cyan-300/80 uppercase">
                 {isPt

@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowLeftRight, Ban, Skull, UserX } from 'lucide-react'
 import type { Locale, Messages } from '../i18n'
+import { CountryFlag } from './CountryFlag'
 import type { PlayerInfo, ServerStatus } from '../types'
 
 interface ScoreboardCardProps {
@@ -53,12 +54,10 @@ function TeamTable({
   return (
     <div>
       <div className="mb-2 flex items-center gap-2">
-        <span
-          className={`inline-block h-3 w-4 rounded-[2px] border ${
-            isCyan
-              ? 'border-cyan-400/60 bg-gradient-to-r from-blue-600 via-white/80 to-red-500'
-              : 'border-orange-400/60 bg-gradient-to-b from-white/90 via-blue-600 to-red-600'
-          }`}
+        <CountryFlag
+          code={isCyan ? 'US' : 'RU'}
+          title={title}
+          className={`h-3.5 w-[21px] ${isCyan ? 'border-cyan-400/70' : 'border-orange-400/70'}`}
         />
         <h3
           className={`hud-title text-xs font-bold tracking-wider ${
@@ -106,9 +105,10 @@ function TeamTable({
                       <button
                         type="button"
                         onClick={() => onSelectPlayer(p.name)}
-                        className="text-left transition hover:text-cyan-300 hover:underline"
+                        className="inline-flex items-center gap-1.5 text-left transition hover:text-cyan-300 hover:underline"
                       >
-                        {p.name}
+                        <CountryFlag code={p.country_code} className="h-3 w-[18px]" />
+                        <span>{p.name}</span>
                       </button>
                     </td>
                     <td className="px-2 py-2 text-slate-400">{p.squad_name}</td>

@@ -1,5 +1,6 @@
 import { Calendar, ChevronLeft, ChevronRight, Crown, History, Info, Trophy } from 'lucide-react'
 import type { Locale, Messages } from '../i18n'
+import { CountryFlag } from './CountryFlag'
 import type { RankingsResponse } from '../types'
 
 interface RankingCardProps {
@@ -197,14 +198,15 @@ export function RankingCard({
                         <td className={`whitespace-nowrap py-2 pl-2 pr-1 font-mono ${rankColor}`}>
                           #{row.rank}
                         </td>
-                        <td className="max-w-[140px] px-1.5 py-2 font-semibold text-slate-100">
+                        <td className="max-w-[160px] px-1.5 py-2 font-semibold text-slate-100">
                           <button
                             type="button"
                             title={row.name}
                             onClick={() => onSelectPlayer(row.name)}
-                            className="block max-w-full truncate text-left transition hover:text-cyan-300 hover:underline"
+                            className="inline-flex max-w-full items-center gap-1.5 text-left transition hover:text-cyan-300 hover:underline"
                           >
-                            {row.name}
+                            <CountryFlag code={row.country_code} className="h-3 w-[18px]" />
+                            <span className="truncate">{row.name}</span>
                           </button>
                         </td>
                         <td className="whitespace-nowrap px-1.5 py-2 text-right font-mono font-semibold tabular-nums text-white">

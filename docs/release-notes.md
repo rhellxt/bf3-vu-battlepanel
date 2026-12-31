@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Crisp SVG Team Flags & Player Country GeoIP Flags (`CountryFlag.tsx`, `geoip.py`,
+  `player_countries`):** Replaced the broken CSS gradient US/RU faction badges in `ScoreboardCard`
+  with crisp inline SVG flags (`US` and `RU`). Added non-blocking backend GeoIP country resolution
+  (`GeoIpResolver` via `ip-api.com` with 24h cache and LAN/server-country fallback) from Frostbite
+  `listPlayers` IPs — raw IPs are never stored or exposed in any API response; only the 2-letter
+  ISO `country_code` is persisted in SQLite (`player_countries`) and rendered as crisp SVG flags
+  next to player names in the Live Scoreboard, Monthly Ranking, and Player Dossier.
 - **VU-MapVote EOR Timing & Client UI Patch (`mods/patches/vu-mapvote/`):** Resolved end-of-round
   voting cutoffs caused by `BetterIngameAdmin`'s default `15 4 4` (~26s) EOR window combined with
   `vu-mapvote`'s `10s` UI open delay: added `vars.endOfRoundTime 35 4 4` (~45s EOR) and set server

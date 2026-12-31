@@ -208,6 +208,32 @@ def parse_players(words: list[str]) -> list[dict[str, Any]]:
     return players
 
 
+def parse_player_ips(words: list[str]) -> dict[str, str]:
+    """Extract lowercase player_name -> raw ip map from Frostbite `listPlayers` (internal use only)."""
+    if not words or words[0] != "OK" or len(words) < 3:
+        return {}
+    num_cols = _to_int(words[1])
+    if num_cols <= 0 or len(words) < 3 + num_cols:
+        return {}
+    cols = words[2 : 2 + num_cols]
+    if "ip" not in cols or "name" not in cols:
+        return {}
+    num_players = _to_int(words[2 + num_cols])
+    start = 3 + num_cols
+    ip_map: dict[str, str] = {}
+    for i in range(num_players):
+        row_start = start + i * num_cols
+        row = words[row_start : row_start + num_cols]
+        if len(row) < num_cols:
+            break
+        raw = dict(zip(cols, row))
+        name = str(raw.get("name") or "").strip().lower()
+        ip_val = str(raw.get("ip") or "").strip()
+        if name and ip_val:
+            ip_map[name] = ip_val
+    return ip_map
+
+
 def parse_map_list(words: list[str]) -> list[dict[str, Any]]:
     """Parse Frostbite 2 `mapList.list` response."""
     if not words or words[0] != "OK" or len(words) < 3:
@@ -351,6 +377,7 @@ class FrostbiteRconClient:
 
         server_info = parse_server_info(info_resp)
         players = parse_players(players_resp)
+        player_ips = parse_player_ips(players_resp)
         maps = parse_map_list(maplist_resp)
 
         current_idx = _to_int(indices_resp[1], -1) if len(indices_resp) > 1 and indices_resp[0] == "OK" else -1
@@ -377,6 +404,7 @@ class FrostbiteRconClient:
             "next_map_index": next_idx,
             "map_list": maps,
             "players": players,
+            "player_ips": player_ips,
             "vu": {
                 "frequency_mode": freq_mode,
                 "tickrate_live": tickrate_live,

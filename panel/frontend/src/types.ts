@@ -53,6 +53,7 @@ export interface MapEntry {
 
 export interface PlayerInfo {
   name: string
+  country_code?: string
   guid: string
   team_id: number
   squad_id: number
@@ -91,6 +92,7 @@ export interface ServerStatus {
 export interface RankingEntry {
   rank: number
   name: string
+  country_code?: string
   kills: number
   deaths: number
   pvp_kills?: number
@@ -212,6 +214,7 @@ export interface PlayerDogtag {
 
 export interface PlayerProfileResponse {
   player_name: string
+  country_code?: string
   has_combat_data: boolean
   combat: {
     kills: number
