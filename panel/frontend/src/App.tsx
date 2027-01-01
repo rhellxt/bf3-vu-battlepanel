@@ -482,6 +482,7 @@ export default function App() {
               locale={locale}
               selectedMonth={selectedRankingMonth}
               onSelectPlayer={handleOpenPlayer}
+              onSelectWeapon={handleOpenWeapon}
             />
           </div>
         )}

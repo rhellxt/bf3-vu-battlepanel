@@ -9,6 +9,7 @@ interface PlayerCompareCardProps {
   locale: Locale
   selectedMonth: string | null
   onSelectPlayer: (name: string) => void
+  onSelectWeapon?: (weaponId: string) => void
 }
 
 function getPvpKd(p: PlayerProfileResponse): number {
@@ -29,6 +30,7 @@ export function PlayerCompareCard({
   locale,
   selectedMonth,
   onSelectPlayer,
+  onSelectWeapon,
 }: PlayerCompareCardProps) {
   const pt = locale === 'pt-BR'
   const [players, setPlayers] = useState<string[]>([])
@@ -223,9 +225,29 @@ export function PlayerCompareCard({
             const topB = b.weapons[0]
             const imgA = getWeaponImageUrl(topA?.weapon_id, topA?.weapon_name)
             const imgB = getWeaponImageUrl(topB?.weapon_id, topB?.weapon_name)
+            const canOpenA = Boolean(topA && onSelectWeapon)
+            const canOpenB = Boolean(topB && onSelectWeapon)
             return (
               <div className="grid gap-3 border-t border-slate-800 pt-3 text-xs sm:grid-cols-2">
-                <div className="relative flex min-h-[88px] items-center overflow-hidden rounded-lg border border-cyan-500/25 bg-gradient-to-r from-cyan-500/15 via-[#0c1a27] to-[#0a131c] px-4 py-3">
+                <button
+                  type="button"
+                  disabled={!canOpenA}
+                  onClick={() => {
+                    if (topA && onSelectWeapon) onSelectWeapon(topA.weapon_id)
+                  }}
+                  title={
+                    canOpenA
+                      ? pt
+                        ? `Abrir ${topA?.weapon_name} no Arsenal`
+                        : `Open ${topA?.weapon_name} in Arsenal`
+                      : undefined
+                  }
+                  className={`group relative flex min-h-[88px] w-full items-center overflow-hidden rounded-lg border border-cyan-500/25 bg-gradient-to-r from-cyan-500/15 via-[#0c1a27] to-[#0a131c] px-4 py-3 text-left transition ${
+                    canOpenA
+                      ? 'cursor-pointer hover:border-cyan-400/60 hover:from-cyan-500/20'
+                      : 'cursor-default'
+                  }`}
+                >
                   {imgA && (
                     <img
                       src={imgA}
@@ -234,7 +256,7 @@ export function PlayerCompareCard({
                       onError={(e) => {
                         e.currentTarget.style.display = 'none'
                       }}
-                      className="pointer-events-none absolute top-1/2 right-4 h-24 w-auto -translate-y-1/2 -scale-x-100 object-contain opacity-90 drop-shadow-[0_6px_16px_rgba(34,211,238,0.22)] sm:right-6 sm:h-28"
+                      className="pointer-events-none absolute top-1/2 right-4 h-24 w-auto -translate-y-1/2 -scale-x-100 object-contain opacity-90 drop-shadow-[0_6px_16px_rgba(34,211,238,0.22)] transition group-hover:opacity-100 sm:right-6 sm:h-28"
                     />
                   )}
                   <div className="relative z-10 min-w-0 pr-32 sm:pr-44">
@@ -242,7 +264,11 @@ export function PlayerCompareCard({
                       <Crosshair className="h-3.5 w-3.5 shrink-0" />
                       {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
                     </div>
-                    <div className="mt-1 truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                    <div
+                      className={`mt-1 truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl ${
+                        canOpenA ? 'group-hover:text-cyan-200 group-hover:underline' : ''
+                      }`}
+                    >
                       {topA?.weapon_name ?? '—'}
                     </div>
                     {topA && (
@@ -251,9 +277,27 @@ export function PlayerCompareCard({
                       </div>
                     )}
                   </div>
-                </div>
+                </button>
 
-                <div className="relative flex min-h-[88px] items-center justify-end overflow-hidden rounded-lg border border-[#f26b1d]/25 bg-gradient-to-l from-[#f26b1d]/15 via-[#181519] to-[#0a131c] px-4 py-3 text-right">
+                <button
+                  type="button"
+                  disabled={!canOpenB}
+                  onClick={() => {
+                    if (topB && onSelectWeapon) onSelectWeapon(topB.weapon_id)
+                  }}
+                  title={
+                    canOpenB
+                      ? pt
+                        ? `Abrir ${topB?.weapon_name} no Arsenal`
+                        : `Open ${topB?.weapon_name} in Arsenal`
+                      : undefined
+                  }
+                  className={`group relative flex min-h-[88px] w-full items-center justify-end overflow-hidden rounded-lg border border-[#f26b1d]/25 bg-gradient-to-l from-[#f26b1d]/15 via-[#181519] to-[#0a131c] px-4 py-3 text-right transition ${
+                    canOpenB
+                      ? 'cursor-pointer hover:border-[#f26b1d]/60 hover:from-[#f26b1d]/20'
+                      : 'cursor-default'
+                  }`}
+                >
                   {imgB && (
                     <img
                       src={imgB}
@@ -262,7 +306,7 @@ export function PlayerCompareCard({
                       onError={(e) => {
                         e.currentTarget.style.display = 'none'
                       }}
-                      className="pointer-events-none absolute top-1/2 left-4 h-24 w-auto -translate-y-1/2 object-contain opacity-90 drop-shadow-[0_6px_16px_rgba(242,107,29,0.22)] sm:left-6 sm:h-28"
+                      className="pointer-events-none absolute top-1/2 left-4 h-24 w-auto -translate-y-1/2 object-contain opacity-90 drop-shadow-[0_6px_16px_rgba(242,107,29,0.22)] transition group-hover:opacity-100 sm:left-6 sm:h-28"
                     />
                   )}
                   <div className="relative z-10 min-w-0 pl-32 sm:pl-44">
@@ -270,7 +314,11 @@ export function PlayerCompareCard({
                       {pt ? 'ARMA FAVORITA' : 'TOP WEAPON'}
                       <Crosshair className="h-3.5 w-3.5 shrink-0 text-[#f26b1d]" />
                     </div>
-                    <div className="mt-1 truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                    <div
+                      className={`mt-1 truncate font-display text-lg font-extrabold tracking-tight text-white sm:text-xl ${
+                        canOpenB ? 'group-hover:text-orange-200 group-hover:underline' : ''
+                      }`}
+                    >
                       {topB?.weapon_name ?? '—'}
                     </div>
                     {topB && (
@@ -279,7 +327,7 @@ export function PlayerCompareCard({
                       </div>
                     )}
                   </div>
-                </div>
+                </button>
               </div>
             )
           })()}

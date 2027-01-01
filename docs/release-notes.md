@@ -4,11 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
-- **Player Comparator Monthly & All-Time Totals (`db.py`, `types.ts`, `PlayerCompareCard.tsx`):**
+- **Player Comparator Monthly & All-Time Totals (`db.py`, `types.ts`, `PlayerCompareCard.tsx`, `App.tsx`):**
   Fixed `Monthly Kills` falling back to all-time PvP kills when a player has no matches in the
   selected month (now shows `0`, matching `Monthly Score`), added aggregated all-time `totals` to
-  `get_player_profile()`, added **Total Kills** and **Total Score** comparison bars, and kept
-  `0 × 0` comparison bars neutral instead of 100% colored for Player B.
+  `get_player_profile()`, added **Total Kills** and **Total Score** comparison bars, linked Top
+  Weapon cards straight to the Arsenal weapon detail modal, and kept `0 × 0` comparison bars
+  neutral instead of 100% colored for Player B.
 - **Configurable Ranking Rollover Timezone (`db.py`, `config.py`, `collector.py`, `main.py`,
   `requirements.txt`, `.env.example`):** Added `RANKING_TIMEZONE` (with `TZ` fallback and `UTC`
   default) and `tzdata` support so monthly ranking rollovers, PvP monthly stats, and Hall of Fame
