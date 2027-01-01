@@ -245,3 +245,34 @@ def test_dogtag_collection_records_victim_map_and_timestamp(tmp_path):
     assert reopened.get_player_profile("rhellxt")["dogtags"] == []
     assert reopened.get_player_profile("rhellxt")["dogtag_count"] == 0
 
+
+def test_player_first_seen_join_backfill_and_reset(tmp_path):
+    db_file = tmp_path / "enlist.db"
+    store = RankingStore(str(db_file))
+    settings = _make_settings(db_file)
+    listener = RconEventListener(settings, store)
+
+    # Human join records first_seen; bot join is ignored
+    listener.handle_event_words(["player.onJoin", "FelipeKashimir", "EA_12345"])
+    listener.handle_event_words(["player.onJoin", "BOT_Alpha", ""])
+
+    prof = store.get_player_profile("FelipeKashimir")
+    assert prof["first_seen"] is not None
+    assert prof["has_combat_data"] is False
+    assert store.get_player_profile("BOT_Alpha")["first_seen"] is None
+
+    # Earlier timestamp (e.g. from legacy battle report) wins during backfill
+    older_ts = "2026-12-20T14:30:00+00:00"
+    store.record_player_first_seen("FelipeKashimir", seen_at=older_ts)
+    assert store.get_player_profile("FelipeKashimir")["first_seen"] == older_ts
+
+    # Newer join must not overwrite the earlier enlistment date
+    store.record_player_first_seen("FelipeKashimir", seen_at="2027-01-01T12:00:00+00:00")
+    assert store.get_player_profile("FelipeKashimir")["first_seen"] == older_ts
+
+    # Reset all stats clears player_first_seen
+    deleted = store.reset_stats("all")
+    assert deleted["player_first_seen"] >= 1
+    assert store.get_player_profile("FelipeKashimir")["first_seen"] is None
+
+

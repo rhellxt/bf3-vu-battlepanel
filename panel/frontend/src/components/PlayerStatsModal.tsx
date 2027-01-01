@@ -1,6 +1,7 @@
 import { CountryFlag } from './CountryFlag'
 import {
   Award,
+  Calendar,
   Check,
   ChevronDown,
   ChevronUp,
@@ -53,6 +54,20 @@ function fmtDogtagDate(iso: string, locale: Locale): string {
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+    })
+  } catch {
+    return iso
+  }
+}
+
+function fmtEnlistDate(iso: string, locale: Locale): string {
+  try {
+    const dt = new Date(iso)
+    if (Number.isNaN(dt.getTime())) return iso
+    return dt.toLocaleDateString(locale, {
+      day: '2-digit',
+      month: locale === 'pt-BR' ? '2-digit' : 'short',
+      year: 'numeric',
     })
   } catch {
     return iso
@@ -144,11 +159,25 @@ export function PlayerStatsModal({
                   <span>{profile?.player_name ?? playerName}</span>
                 </span>
               </h2>
-              <p className="font-mono text-[10px] tracking-wider text-cyan-300/80 uppercase">
-                {isPt
-                  ? 'DOSSIÊ DE COMBATE · BATTLELOG TELEMETRY (RCON)'
-                  : 'COMBAT DOSSIER · BATTLELOG TELEMETRY (RCON)'}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] tracking-wider uppercase">
+                <span className="text-cyan-300/80">
+                  {isPt
+                    ? 'DOSSIÊ DE COMBATE · BATTLELOG TELEMETRY (RCON)'
+                    : 'COMBAT DOSSIER · BATTLELOG TELEMETRY (RCON)'}
+                </span>
+                {profile?.first_seen && (
+                  <span
+                    className="inline-flex items-center gap-1 text-slate-400"
+                    title={fmtDogtagDate(profile.first_seen, locale)}
+                  >
+                    <Calendar className="h-3 w-3 text-[#f26b1d]/80" />
+                    <span>
+                      {isPt ? 'Alistado em' : 'Enlisted'}{' '}
+                      <span className="text-slate-200">{fmtEnlistDate(profile.first_seen, locale)}</span>
+                    </span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5">

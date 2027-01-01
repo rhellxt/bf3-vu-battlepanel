@@ -4,13 +4,19 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Player Enlistment Date (`db.py`, `event_listener.py`, `types.ts`, `PlayerStatsModal.tsx`):**
+  Added `player_first_seen` tracking (recorded on `player.onJoin` / `player.onAuthenticated`,
+  polling samples, and kill events, with automatic idempotent backfill from existing stats,
+  countries, dogtags, and Battle Reports, and integrated into `reset_stats(scope="all")`),
+  displaying the player's enlistment date (**Alistado em / Enlisted**) in the Combat Dossier header.
 - **Native Discord Community Widget Card (`discord_gateway.py`, `main.py`, `collector.py`,
   `config.py`, `AdminSettingsPanel.tsx`, `DiscordWidgetCard.tsx`, `App.tsx`, `types.ts`, `api.ts`):**
   Added optional `discord_server_id` setting in Admin Panel Settings, a cached `/api/discord-widget`
   proxy to Discord's public Server Widget JSON, and an optional `DISCORD_BOT_TOKEN` Gateway
   WebSocket tracker (`DiscordGatewayTracker`) for full member nicknames, real avatars, and live
   voice channel occupancy, rendering a BF3 HUD-styled Discord card below the Hall of Fame on the
-  Dashboard with `discord://` app deep-links.
+  Dashboard showing voice channels with live occupants and an HTTPS invite CTA (with `discord://`
+  deep-links for voice channels and fallback).
 - **Per-Weapon Accuracy Telemetry — Shots, PvP Hits & Bot Hits (`mods/BattlePanelTelemetry` v1.4.0,
   `db.py`, `battle_reports.py`, `types.ts`, `PlayerStatsModal.tsx`):** Extended
   `BattlePanelTelemetry` to track per-weapon shots fired (`primaryAmmo` delta) and infantry hits

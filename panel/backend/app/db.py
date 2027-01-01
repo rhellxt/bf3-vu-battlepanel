@@ -220,6 +220,12 @@ class RankingStore:
                     country_code TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS player_first_seen (
+                    player_key TEXT PRIMARY KEY,
+                    player_name TEXT NOT NULL,
+                    first_seen TEXT NOT NULL
+                );
                 """
             )
             # Idempotent schema migration for monthly PvP K/D tracking
@@ -262,6 +268,86 @@ class RankingStore:
             if "report_id" not in dogtag_cols:
                 conn.execute("ALTER TABLE player_dogtags ADD COLUMN report_id INTEGER")
             self._backfill_dogtag_reports(conn)
+            self._backfill_player_first_seen(conn)
+
+    @staticmethod
+    def _touch_player_first_seen(
+        conn: sqlite3.Connection,
+        player_name: str,
+        seen_iso: str,
+    ) -> None:
+        clean_name = (player_name or "").strip()
+        p_key = clean_name.lower()
+        clean_iso = (seen_iso or "").strip()
+        if not p_key or not clean_iso:
+            return
+        conn.execute(
+            """
+            INSERT INTO player_first_seen (player_key, player_name, first_seen)
+            VALUES (?, ?, ?)
+            ON CONFLICT(player_key) DO UPDATE SET
+                player_name = excluded.player_name,
+                first_seen = CASE
+                    WHEN excluded.first_seen < first_seen THEN excluded.first_seen
+                    ELSE first_seen
+                END
+            """,
+            (p_key, clean_name, clean_iso),
+        )
+
+    @classmethod
+    def _backfill_player_first_seen(cls, conn: sqlite3.Connection) -> None:
+        """Idempotently backfill earliest known timestamp per player across existing tables."""
+        earliest: dict[str, tuple[str, str]] = {}
+
+        def _consider(name: str, ts: str) -> None:
+            clean_name = (name or "").strip()
+            clean_ts = (ts or "").strip()
+            if not clean_name or not clean_ts:
+                return
+            key = clean_name.lower()
+            prev = earliest.get(key)
+            if prev is None or clean_ts < prev[1]:
+                earliest[key] = (clean_name, clean_ts)
+
+        for query in (
+            "SELECT player_name, last_seen AS ts FROM monthly_stats",
+            "SELECT player_name, last_seen AS ts FROM player_combat_profile",
+            "SELECT player_name, last_used AS ts FROM player_weapon_stats",
+            "SELECT killer_name AS player_name, collected_at AS ts FROM player_dogtags",
+            "SELECT victim_name AS player_name, collected_at AS ts FROM player_dogtags",
+            "SELECT player_name, updated_at AS ts FROM player_countries",
+        ):
+            for row in conn.execute(query).fetchall():
+                _consider(str(row["player_name"] or ""), str(row["ts"] or ""))
+
+        for row in conn.execute("SELECT created_at, report_json FROM battle_reports").fetchall():
+            created_at = str(row["created_at"] or "").strip()
+            if not created_at:
+                continue
+            try:
+                payload = json.loads(str(row["report_json"] or "{}"))
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            players_list = payload.get("players")
+            if isinstance(players_list, list):
+                for item in players_list:
+                    if isinstance(item, dict):
+                        _consider(str(item.get("name") or ""), created_at)
+
+        for name, ts in earliest.values():
+            cls._touch_player_first_seen(conn, name, ts)
+
+    def record_player_first_seen(self, player_name: str, seen_at: str | None = None) -> None:
+        """Record a player's earliest known join/enlistment timestamp (UTC ISO)."""
+        clean_name = (player_name or "").strip()
+        if not clean_name:
+            return
+        iso = (seen_at or "").strip() or datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as conn:
+            self._touch_player_first_seen(conn, clean_name, iso)
 
     def add_player_weapon_accuracy(
         self,
@@ -540,6 +626,7 @@ class RankingStore:
                     now_iso,
                 ),
             )
+            self._touch_player_first_seen(conn, clean_name, now_iso)
 
     def get_monthly_rankings(self, month: str | None = None, limit: int = 25) -> list[dict[str, Any]]:
         target = month or self.current_month_key()
@@ -785,6 +872,11 @@ class RankingStore:
 
         with self._lock, self._connect() as conn:
             # Record killer stats (humans only, excluding suicides)
+            if killer_name and not killer_is_bot:
+                self._touch_player_first_seen(conn, killer_name, now_iso)
+            if victim_name and not victim_is_bot:
+                self._touch_player_first_seen(conn, victim_name, now_iso)
+
             if killer_name and not killer_is_bot and not is_suicide:
                 k_key = killer_name.strip().lower()
                 human_kill_inc = 0 if victim_is_bot else 1
@@ -1050,6 +1142,11 @@ class RankingStore:
                 (key,),
             ).fetchone()
 
+            first_seen_row = conn.execute(
+                "SELECT first_seen FROM player_first_seen WHERE player_key = ?",
+                (key,),
+            ).fetchone()
+
         display_name = (
             (combat["player_name"] if combat else None)
             or (monthly["player_name"] if monthly else None)
@@ -1147,9 +1244,18 @@ class RankingStore:
                 "last_seen": monthly["last_seen"],
             }
 
+        first_seen_candidates = [
+            str(first_seen_row["first_seen"]) if first_seen_row and first_seen_row["first_seen"] else "",
+            str(combat["last_seen"]) if combat and combat["last_seen"] else "",
+            str(monthly["last_seen"]) if monthly and monthly["last_seen"] else "",
+        ]
+        valid_first_seen = [ts for ts in first_seen_candidates if ts]
+        first_seen = min(valid_first_seen) if valid_first_seen else None
+
         return {
             "player_name": display_name,
             "country_code": str(country_row["country_code"] or "") if country_row else "",
+            "first_seen": first_seen,
             "has_combat_data": combat is not None,
             "combat": {
                 "kills": kills,
@@ -1859,6 +1965,7 @@ class RankingStore:
                     "player_weapon_stats",
                     "player_rivalries",
                     "player_dogtags",
+                    "player_first_seen",
                     "battle_reports",
                     "server_activity",
                 ):

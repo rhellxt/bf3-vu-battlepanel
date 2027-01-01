@@ -225,6 +225,7 @@ export interface PlayerDogtag {
 export interface PlayerProfileResponse {
   player_name: string
   country_code?: string
+  first_seen?: string | null
   has_combat_data: boolean
   combat: {
     kills: number

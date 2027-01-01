@@ -155,6 +155,15 @@ class RconEventListener:
             return None
         event_name = words[0]
 
+        if event_name in {"player.onJoin", "player.onAuthenticated"} and len(words) >= 2:
+            player_name = words[1].strip()
+            player_guid = words[2].strip() if len(words) >= 3 else ""
+            if player_name and not is_bot_player(
+                {"name": player_name, "guid": player_guid}, self._settings.bot_prefixes
+            ):
+                self._store.record_player_first_seen(player_name)
+            return None
+
         if event_name == "server.onRoundOver":
             winning_team = 0
             if len(words) >= 2:
