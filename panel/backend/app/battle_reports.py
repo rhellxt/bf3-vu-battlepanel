@@ -93,6 +93,7 @@ def build_and_save_battle_report(
     pvp_longest_hs_best: dict[str, Any] | None = None
     round_vehicle_totals: dict[str, dict[str, Any]] = {}
     per_player_vehicles: list[tuple[str, dict[str, dict[str, int]]]] = []
+    per_player_weapon_accuracy: list[tuple[str, dict[str, dict[str, int]]]] = []
 
     for p in human_players:
         name = str(p.get("name") or "").strip()
@@ -103,6 +104,27 @@ def build_and_save_battle_report(
         vt = vu_map.get(key) or {}
 
         raw_vehicles = vt.get("vehicles")
+        raw_accuracy = vt.get("weapon_accuracy")
+        if isinstance(raw_accuracy, dict) and raw_accuracy:
+            player_acc_map: dict[str, dict[str, int]] = {}
+            for raw_w_code, raw_acc in raw_accuracy.items():
+                if not isinstance(raw_w_code, str) or not raw_w_code.strip() or not isinstance(raw_acc, dict):
+                    continue
+                shots = max(0, int(raw_acc.get("shots", 0) or 0))
+                pvp_hits = max(0, int(raw_acc.get("pvp_hits", 0) or 0))
+                bot_hits = max(0, int(raw_acc.get("bot_hits", 0) or 0))
+                if shots == 0 and pvp_hits == 0 and bot_hits == 0:
+                    continue
+                wid, _, _ = normalize_weapon(raw_w_code)
+                acc_bucket = player_acc_map.setdefault(
+                    wid,
+                    {"shots": 0, "pvp_hits": 0, "bot_hits": 0},
+                )
+                acc_bucket["shots"] += shots
+                acc_bucket["pvp_hits"] += pvp_hits
+                acc_bucket["bot_hits"] += bot_hits
+            if player_acc_map:
+                per_player_weapon_accuracy.append((name, player_acc_map))
         player_vehicle_kills = 0
         player_top_vehicle_name = ""
         player_top_vehicle_kills = 0
@@ -568,9 +590,11 @@ def build_and_save_battle_report(
         "top_weapons": top_weapons,
     }
 
-    # Also reconcile per-player vehicle kills in persistent player_weapon_stats (Player Dossier)
+    # Also reconcile per-player vehicle kills and weapon accuracy in persistent player_weapon_stats (Player Dossier)
     for player_name, v_map in per_player_vehicles:
         store.reconcile_player_vehicle_kills(player_name, v_map)
+    for player_name, acc_map in per_player_weapon_accuracy:
+        store.add_player_weapon_accuracy(player_name, acc_map)
 
     telemetry_source = "rcon+vu_mod" if has_vu_mod else "rcon"
     return store.save_battle_report(

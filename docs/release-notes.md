@@ -4,6 +4,13 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Per-Weapon Accuracy Telemetry — Shots, PvP Hits & Bot Hits (`mods/BattlePanelTelemetry` v1.4.0,
+  `db.py`, `battle_reports.py`, `types.ts`, `PlayerStatsModal.tsx`):** Extended
+  `BattlePanelTelemetry` to track per-weapon shots fired (`primaryAmmo` delta) and infantry hits
+  split into PvP (`pvp_hits`) vs bots (`bot_hits`) via `Soldier:Damage` (with same-tick shotgun
+  pellet deduplication and non-ballistic exclusion); added `shots_fired`, `shots_hit`, and
+  `bot_shots_hit` columns to `player_weapon_stats`; and displayed **Shots**, **Hits** (PvP + bots),
+  **Accuracy %**, and overall player accuracy in the Player Dossier.
 - **Player Comparator All-Time / Monthly Toggle (`db.py`, `types.ts`, `PlayerCompareCard.tsx`, `App.tsx`):**
   Added an **All-Time / Month** (`Total / Mês`) toggle to the 1v1 Player Comparator so head-to-head
   rivalries (`monthly_player_rivalries` / `head_to_head_monthly`, integrated with `reset_stats`),

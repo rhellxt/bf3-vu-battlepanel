@@ -202,6 +202,10 @@ export interface WeaponStat {
   headshots: number
   headshot_pct: number
   bot_kills: number
+  shots_fired?: number
+  shots_hit?: number
+  bot_shots_hit?: number
+  accuracy_pct?: number
   last_used: string
 }
 
@@ -229,6 +233,10 @@ export interface PlayerProfileResponse {
     bot_kills: number
     best_killstreak: number
     melee_kills: number
+    shots_fired?: number
+    shots_hit?: number
+    bot_shots_hit?: number
+    accuracy_pct?: number
     last_seen: string | null
   }
   monthly: {

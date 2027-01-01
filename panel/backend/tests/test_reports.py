@@ -1032,3 +1032,60 @@ def test_battle_records_endpoint_and_month_filter(tmp_path: Path, monkeypatch: A
     assert empty.status_code == 200
     assert empty.json()["total_reports_analyzed"] == 0
     assert empty.json()["records"] == []
+
+
+def test_vu_telemetry_persists_weapon_accuracy_pvp_and_bots(tmp_path: Path) -> None:
+    from app.battle_reports import build_and_save_battle_report
+
+    store = RankingStore(str(tmp_path / "accuracy.db"))
+    store.record_kill_event(
+        killer_name="rhellxt",
+        victim_name="Uisque",
+        raw_weapon="AK74M",
+        headshot=True,
+        killer_is_bot=False,
+        victim_is_bot=False,
+    )
+
+    report_id = build_and_save_battle_report(
+        store=store,
+        map_id="MP_001",
+        gamemode="ConquestSmall0",
+        duration_seconds=600,
+        winning_team=1,
+        us_tickets=120,
+        ru_tickets=0,
+        human_players=[
+            {"name": "rhellxt", "team_id": 1, "squad_id": 1, "kills": 10, "deaths": 2, "score": 3200, "ping": 25},
+        ],
+        vu_telemetry={
+            "rhellxt": {
+                "weapon_accuracy": {
+                    "Weapons/AK74M/AK74M": {"shots": 200, "pvp_hits": 25, "bot_hits": 35},
+                    "Weapons/M98B/M98B": {"shots": 20, "pvp_hits": 8, "bot_hits": 4},
+                }
+            }
+        },
+    )
+    assert report_id is not None
+
+    profile = store.get_player_profile("rhellxt")
+    weapons_by_id = {w["weapon_id"]: w for w in profile["weapons"]}
+
+    ak = weapons_by_id["AK74M"]
+    assert ak["shots_fired"] == 200
+    assert ak["shots_hit"] == 25
+    assert ak["bot_shots_hit"] == 35
+    assert ak["accuracy_pct"] == 30.0  # (25 + 35) / 200
+
+    m98 = weapons_by_id["M98B"]
+    assert m98["shots_fired"] == 20
+    assert m98["shots_hit"] == 8
+    assert m98["bot_shots_hit"] == 4
+    assert m98["accuracy_pct"] == 60.0  # (8 + 4) / 20
+
+    # Overall accuracy across all weapons: (25+35+8+4) / (200+20) = 72 / 220 = 32.7%
+    assert profile["combat"]["shots_fired"] == 220
+    assert profile["combat"]["shots_hit"] == 33
+    assert profile["combat"]["bot_shots_hit"] == 39
+    assert profile["combat"]["accuracy_pct"] == 32.7

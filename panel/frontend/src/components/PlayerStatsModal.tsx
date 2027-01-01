@@ -536,12 +536,24 @@ export function PlayerStatsModal({
                       {isPt ? 'ARSENAL — ARMAS & VEÍCULOS' : 'ARSENAL — WEAPONS & VEHICLES'}
                     </h3>
                   </div>
-                  {combat.bot_kills > 0 && (
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {isPt
-                        ? `+${combat.bot_kills} abates em bots (separados)`
-                        : `+${combat.bot_kills} bot kills (tracked separately)`}
-                    </span>
+                  {(combat.bot_kills > 0 || (combat.shots_fired ?? 0) > 0) && (
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
+                      {(combat.shots_fired ?? 0) > 0 && (
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
+                          {isPt ? 'Precisão Geral' : 'Overall Accuracy'}:{' '}
+                          <strong className="text-emerald-200">{combat.accuracy_pct ?? 0}%</strong>{' '}
+                          ({((combat.shots_hit ?? 0) + (combat.bot_shots_hit ?? 0)).toLocaleString(locale)}/
+                          {(combat.shots_fired ?? 0).toLocaleString(locale)})
+                        </span>
+                      )}
+                      {combat.bot_kills > 0 && (
+                        <span>
+                          {isPt
+                            ? `+${combat.bot_kills} abates em bots (separados)`
+                            : `+${combat.bot_kills} bot kills (tracked separately)`}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -561,7 +573,10 @@ export function PlayerStatsModal({
                           <th className="px-2 py-1.5 text-right">{isPt ? 'ABATES' : 'KILLS'}</th>
                           <th className="px-2 py-1.5 text-right">HS</th>
                           <th className="px-2 py-1.5 text-right">HS %</th>
-                          <th className="py-1.5 pl-2 text-right">BOTS</th>
+                          <th className="px-2 py-1.5 text-right">BOTS</th>
+                          <th className="px-2 py-1.5 text-right">{isPt ? 'TIROS' : 'SHOTS'}</th>
+                          <th className="px-2 py-1.5 text-right">{isPt ? 'ACERTOS' : 'HITS'}</th>
+                          <th className="py-1.5 pl-2 text-right">{isPt ? 'PRECISÃO' : 'ACC %'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#142535]/70">
@@ -638,8 +653,36 @@ export function PlayerStatsModal({
                               <td className="px-2 py-2 text-right font-mono text-cyan-300">
                                 {w.headshot_pct}%
                               </td>
-                              <td className="py-2 pl-2 text-right font-mono text-slate-500">
+                              <td className="px-2 py-2 text-right font-mono text-slate-500">
                                 {w.bot_kills}
+                              </td>
+                              <td className="px-2 py-2 text-right font-mono text-slate-300">
+                                {(w.shots_fired ?? 0) > 0
+                                  ? (w.shots_fired ?? 0).toLocaleString(locale)
+                                  : '—'}
+                              </td>
+                              <td className="px-2 py-2 text-right font-mono">
+                                {(w.shots_fired ?? 0) > 0 ||
+                                (w.shots_hit ?? 0) > 0 ||
+                                (w.bot_shots_hit ?? 0) > 0 ? (
+                                  <div className="leading-tight">
+                                    <div className="text-white">
+                                      {(w.shots_hit ?? 0).toLocaleString(locale)}
+                                    </div>
+                                    {(w.bot_shots_hit ?? 0) > 0 && (
+                                      <div className="text-[10px] text-slate-400">
+                                        +{(w.bot_shots_hit ?? 0).toLocaleString(locale)} bots
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-600">—</span>
+                                )}
+                              </td>
+                              <td className="py-2 pl-2 text-right font-mono font-semibold text-emerald-300">
+                                {(w.shots_fired ?? 0) > 0 ? `${w.accuracy_pct ?? 0}%` : (
+                                  <span className="font-normal text-slate-600">—</span>
+                                )}
                               </td>
                             </tr>
                           )

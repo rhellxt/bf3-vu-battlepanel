@@ -1,7 +1,7 @@
 -- BattlePanelTelemetry: lightweight server-side VU telemetry bridge for BF3 VU BattlePanel.
 -- Exposes `bp.roundStats [last|current]` over Frostbite RCON with zero HTTP/client overhead.
 
-local MOD_VERSION = "1.3.0"
+local MOD_VERSION = "1.4.0"
 
 local currentRound = {}
 local lastRound = nil
@@ -9,6 +9,8 @@ local roundOverCaptured = false
 local vehicleNameCache = {}
 local multikillState = {}
 local pvpMultikillState = {}
+local ammoState = {}
+local lastHitTick = {}
 local roundElapsed = 0.0
 local MULTIKILL_WINDOW_SEC = 5.0
 
@@ -42,10 +44,86 @@ local function getOrCreatePlayer(tbl, name)
 			pvp_vehicle_victim_kills = 0,
 			kit = "",
 			vehicles = {},
+			weapon_accuracy = {},
 		}
 		tbl[name] = entry
 	end
 	return entry
+end
+
+local function isNonBallisticWeapon(rawName)
+	if rawName == nil or rawName == "" then
+		return true
+	end
+	local lower = string.lower(tostring(rawName))
+	return string.find(lower, "knife", 1, true) ~= nil
+		or string.find(lower, "melee", 1, true) ~= nil
+		or string.find(lower, "medkit", 1, true) ~= nil
+		or string.find(lower, "ammobag", 1, true) ~= nil
+		or string.find(lower, "defib", 1, true) ~= nil
+		or string.find(lower, "repair", 1, true) ~= nil
+		or string.find(lower, "c4", 1, true) ~= nil
+		or string.find(lower, "claymore", 1, true) ~= nil
+		or string.find(lower, "mine", 1, true) ~= nil
+		or string.find(lower, "grenade", 1, true) ~= nil
+		or string.find(lower, "m67", 1, true) ~= nil
+		or string.find(lower, "mav", 1, true) ~= nil
+		or string.find(lower, "eod", 1, true) ~= nil
+		or string.find(lower, "beacon", 1, true) ~= nil
+		or string.find(lower, "tugs", 1, true) ~= nil
+		or string.find(lower, "soflam", 1, true) ~= nil
+		or string.find(lower, "mortar", 1, true) ~= nil
+		or string.find(lower, "gadget", 1, true) ~= nil
+		or string.find(lower, "laserdesignator", 1, true) ~= nil
+end
+
+local function getOrCreateWeaponAccuracy(entry, weaponName)
+	if entry == nil or weaponName == nil or weaponName == "" then
+		return nil
+	end
+	local wStat = entry.weapon_accuracy[weaponName]
+	if wStat == nil then
+		wStat = { shots = 0, pvp_hits = 0, bot_hits = 0 }
+		entry.weapon_accuracy[weaponName] = wStat
+	end
+	return wStat
+end
+
+local function getActiveWeaponInfo(player)
+	if player == nil or player.soldier == nil then
+		return nil, nil
+	end
+	local ok, wName, ammo = pcall(function()
+		local soldier = player.soldier
+		if soldier == nil or not soldier.isAlive then
+			return nil, nil
+		end
+		-- Skip infantry weapon tracking while controlling/riding a vehicle
+		if player.controlledControllable ~= nil and not player.controlledControllable:Is("ServerSoldierEntity") then
+			return nil, nil
+		end
+		local wc = soldier.weaponsComponent
+		if wc == nil then
+			return nil, nil
+		end
+		local cw = wc.currentWeapon
+		if cw == nil then
+			return nil, nil
+		end
+		local name = tostring(cw.name or "")
+		if name == "" or isNonBallisticWeapon(name) then
+			return nil, nil
+		end
+		local primaryAmmo = cw.primaryAmmo
+		if type(primaryAmmo) ~= "number" then
+			return name, nil
+		end
+		return name, primaryAmmo
+	end)
+	if ok then
+		return wName, ammo
+	end
+	return nil, nil
 end
 
 local function parseKitName(customization)
@@ -175,12 +253,110 @@ local function resetForNewRound()
 	currentRound = {}
 	multikillState = {}
 	pvpMultikillState = {}
+	ammoState = {}
+	lastHitTick = {}
 	roundElapsed = 0.0
 	roundOverCaptured = false
 end
 
 Events:Subscribe("Engine:Update", function(delta)
 	roundElapsed = roundElapsed + delta
+	pcall(function()
+		local players = PlayerManager:GetPlayers()
+		if players == nil then
+			return
+		end
+		for _, player in ipairs(players) do
+			if player ~= nil and player.onlineId ~= 0 and player.name ~= nil and player.name ~= "" then
+				local wName, ammo = getActiveWeaponInfo(player)
+				if wName ~= nil and ammo ~= nil then
+					local prev = ammoState[player.name]
+					if prev ~= nil and prev.weapon == wName and ammo < prev.ammo then
+						local fired = prev.ammo - ammo
+						if fired > 0 and fired <= 10 then
+							local entry = getOrCreatePlayer(currentRound, player.name)
+							local wStat = getOrCreateWeaponAccuracy(entry, wName)
+							if wStat ~= nil then
+								wStat.shots = wStat.shots + fired
+							end
+						end
+					end
+					ammoState[player.name] = { weapon = wName, ammo = ammo }
+				else
+					ammoState[player.name] = nil
+				end
+			end
+		end
+	end)
+end)
+
+-- Track infantry weapon hits (PvP vs bots separately), deduplicating same-tick shotgun pellets
+pcall(function()
+	Hooks:Install("Soldier:Damage", 100, function(hook, soldier, info, giverInfo)
+		pcall(function()
+			if soldier == nil or info == nil or giverInfo == nil then
+				return
+			end
+			if info.damage == nil or info.damage <= 0 then
+				return
+			end
+			local attacker = giverInfo.giver
+			local victim = soldier.player
+			if attacker == nil or victim == nil then
+				return
+			end
+			-- Track human attackers only; ignore self-damage and friendly fire
+			if attacker.onlineId == 0 or attacker.name == nil or attacker.name == "" then
+				return
+			end
+			if victim.name == nil or victim.name == "" or attacker.name == victim.name then
+				return
+			end
+			if attacker.teamId == victim.teamId then
+				return
+			end
+			-- Ignore vehicle hits (infantry firearm accuracy only)
+			if attacker.controlledControllable ~= nil and not attacker.controlledControllable:Is("ServerSoldierEntity") then
+				return
+			end
+
+			local wName = ""
+			if giverInfo.weaponUnlock ~= nil then
+				local okUnlock, uName = pcall(function()
+					return tostring(giverInfo.weaponUnlock.name or "")
+				end)
+				if okUnlock and uName ~= "" then
+					wName = uName
+				end
+			end
+			if wName == "" then
+				local activeName, _ = getActiveWeaponInfo(attacker)
+				if activeName ~= nil then
+					wName = activeName
+				end
+			end
+			if wName == "" or isNonBallisticWeapon(wName) then
+				return
+			end
+
+			-- Deduplicate simultaneous shotgun pellets hitting the same target in the same tick
+			local dedupeKey = attacker.name .. "|" .. victim.name .. "|" .. wName
+			if lastHitTick[dedupeKey] == roundElapsed then
+				return
+			end
+			lastHitTick[dedupeKey] = roundElapsed
+
+			local entry = getOrCreatePlayer(currentRound, attacker.name)
+			local wStat = getOrCreateWeaponAccuracy(entry, wName)
+			if wStat ~= nil then
+				if victim.onlineId == 0 then
+					wStat.bot_hits = wStat.bot_hits + 1
+				else
+					wStat.pvp_hits = wStat.pvp_hits + 1
+				end
+			end
+		end)
+	end)
 end)
 
 Events:Subscribe("Level:Loaded", function()
@@ -199,6 +375,7 @@ Events:Subscribe("Player:Respawn", function(player)
 		if player == nil or player.name == nil or player.name == "" then
 			return
 		end
+		ammoState[player.name] = nil
 		local kit = parseKitName(player.customization)
 		if kit ~= "" then
 			local entry = getOrCreatePlayer(currentRound, player.name)
@@ -231,6 +408,9 @@ end)
 
 Events:Subscribe("Player:Killed", function(player, inflictor, position, weapon, isRoadKill, isHeadShot, wasVictimInReviveState, info)
 	pcall(function()
+		if player ~= nil and player.name ~= nil and player.name ~= "" then
+			ammoState[player.name] = nil
+		end
 		if inflictor == nil or inflictor.name == nil or inflictor.name == "" then
 			return
 		end

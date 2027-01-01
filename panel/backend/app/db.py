@@ -122,6 +122,9 @@ class RankingStore:
                     kills INTEGER NOT NULL DEFAULT 0,
                     headshots INTEGER NOT NULL DEFAULT 0,
                     bot_kills INTEGER NOT NULL DEFAULT 0,
+                    shots_fired INTEGER NOT NULL DEFAULT 0,
+                    shots_hit INTEGER NOT NULL DEFAULT 0,
+                    bot_shots_hit INTEGER NOT NULL DEFAULT 0,
                     last_used TEXT NOT NULL,
                     PRIMARY KEY (player_key, weapon_id)
                 );
@@ -232,6 +235,22 @@ class RankingStore:
                 conn.execute(
                     "ALTER TABLE monthly_stats ADD COLUMN pvp_deaths INTEGER NOT NULL DEFAULT 0"
                 )
+            weapon_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(player_weapon_stats)").fetchall()
+            }
+            if "shots_fired" not in weapon_cols:
+                conn.execute(
+                    "ALTER TABLE player_weapon_stats ADD COLUMN shots_fired INTEGER NOT NULL DEFAULT 0"
+                )
+            if "shots_hit" not in weapon_cols:
+                conn.execute(
+                    "ALTER TABLE player_weapon_stats ADD COLUMN shots_hit INTEGER NOT NULL DEFAULT 0"
+                )
+            if "bot_shots_hit" not in weapon_cols:
+                conn.execute(
+                    "ALTER TABLE player_weapon_stats ADD COLUMN bot_shots_hit INTEGER NOT NULL DEFAULT 0"
+                )
             self._migrate_monthly_player_keys(conn)
             self._migrate_weapon_ids(conn)
             # Only true Melee takedowns collect dogtags (ignore regular Knife / ACB-90 slash kills)
@@ -243,6 +262,43 @@ class RankingStore:
             if "report_id" not in dogtag_cols:
                 conn.execute("ALTER TABLE player_dogtags ADD COLUMN report_id INTEGER")
             self._backfill_dogtag_reports(conn)
+
+    def add_player_weapon_accuracy(
+        self,
+        player_name: str,
+        weapon_accuracy: dict[str, dict[str, int]],
+    ) -> None:
+        """Accumulate per-weapon shots fired and PvP/bot hits from BattlePanelTelemetry."""
+        if not player_name or not weapon_accuracy:
+            return
+        p_key = player_name.strip().lower()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._connect() as conn:
+            for raw_wid, stat in weapon_accuracy.items():
+                if not isinstance(raw_wid, str) or not raw_wid.strip() or not isinstance(stat, dict):
+                    continue
+                shots = max(0, int(stat.get("shots", 0) or 0))
+                pvp_hits = max(0, int(stat.get("pvp_hits", 0) or 0))
+                bot_hits = max(0, int(stat.get("bot_hits", 0) or 0))
+                if shots == 0 and pvp_hits == 0 and bot_hits == 0:
+                    continue
+                vid, _, _ = normalize_weapon(raw_wid)
+                conn.execute(
+                    """
+                    INSERT INTO player_weapon_stats (
+                        player_key, player_name, weapon_id, kills, headshots, bot_kills,
+                        shots_fired, shots_hit, bot_shots_hit, last_used
+                    )
+                    VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?)
+                    ON CONFLICT(player_key, weapon_id) DO UPDATE SET
+                        player_name = excluded.player_name,
+                        shots_fired = shots_fired + excluded.shots_fired,
+                        shots_hit = shots_hit + excluded.shots_hit,
+                        bot_shots_hit = bot_shots_hit + excluded.bot_shots_hit,
+                        last_used = excluded.last_used
+                    """,
+                    (p_key, player_name, vid, shots, pvp_hits, bot_hits, now_iso),
+                )
 
     @staticmethod
     def _migrate_monthly_player_keys(conn: sqlite3.Connection) -> None:
@@ -308,7 +364,8 @@ class RankingStore:
         """Idempotently normalize legacy/alias weapon_id rows in player_weapon_stats."""
         rows = conn.execute(
             """
-            SELECT player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+            SELECT player_key, player_name, weapon_id, kills, headshots, bot_kills,
+                   shots_fired, shots_hit, bot_shots_hit, last_used
             FROM player_weapon_stats
             """
         ).fetchall()
@@ -320,14 +377,18 @@ class RankingStore:
             conn.execute(
                 """
                 INSERT INTO player_weapon_stats (
-                    player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+                    player_key, player_name, weapon_id, kills, headshots, bot_kills,
+                    shots_fired, shots_hit, bot_shots_hit, last_used
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(player_key, weapon_id) DO UPDATE SET
                     player_name = excluded.player_name,
                     kills = kills + excluded.kills,
                     headshots = headshots + excluded.headshots,
                     bot_kills = bot_kills + excluded.bot_kills,
+                    shots_fired = shots_fired + excluded.shots_fired,
+                    shots_hit = shots_hit + excluded.shots_hit,
+                    bot_shots_hit = bot_shots_hit + excluded.bot_shots_hit,
                     last_used = CASE
                         WHEN excluded.last_used > last_used THEN excluded.last_used
                         ELSE last_used
@@ -340,6 +401,9 @@ class RankingStore:
                     int(row["kills"]),
                     int(row["headshots"]),
                     int(row["bot_kills"]),
+                    int(row["shots_fired"]),
+                    int(row["shots_hit"]),
+                    int(row["bot_shots_hit"]),
                     row["last_used"],
                 ),
             )
@@ -930,10 +994,11 @@ class RankingStore:
 
             weapon_rows = conn.execute(
                 """
-                SELECT weapon_id, kills, headshots, bot_kills, last_used
+                SELECT weapon_id, kills, headshots, bot_kills,
+                       shots_fired, shots_hit, bot_shots_hit, last_used
                 FROM player_weapon_stats
                 WHERE player_key = ?
-                ORDER BY (kills + bot_kills) DESC, kills DESC
+                ORDER BY (kills + bot_kills) DESC, kills DESC, shots_fired DESC
                 LIMIT 20
                 """,
                 (key,),
@@ -1002,11 +1067,20 @@ class RankingStore:
         hs_pct = round((headshots / kills) * 100.0, 1) if kills > 0 else 0.0
 
         weapons_merged: dict[str, dict[str, Any]] = {}
+        total_shots_fired = 0
+        total_shots_hit = 0
+        total_bot_shots_hit = 0
         for w in weapon_rows:
             wid, wname, wcat = normalize_weapon(w["weapon_id"])
             wk = int(w["kills"])
             whs = int(w["headshots"])
             wbot = int(w["bot_kills"])
+            wshots = int(w["shots_fired"])
+            whits = int(w["shots_hit"])
+            wbothits = int(w["bot_shots_hit"])
+            total_shots_fired += wshots
+            total_shots_hit += whits
+            total_bot_shots_hit += wbothits
             bucket = weapons_merged.get(wid)
             if bucket is None:
                 weapons_merged[wid] = {
@@ -1016,24 +1090,46 @@ class RankingStore:
                     "kills": wk,
                     "headshots": whs,
                     "bot_kills": wbot,
+                    "shots_fired": wshots,
+                    "shots_hit": whits,
+                    "bot_shots_hit": wbothits,
                     "last_used": w["last_used"],
                 }
             else:
                 bucket["kills"] += wk
                 bucket["headshots"] += whs
                 bucket["bot_kills"] += wbot
+                bucket["shots_fired"] += wshots
+                bucket["shots_hit"] += whits
+                bucket["bot_shots_hit"] += wbothits
                 if str(w["last_used"]) > str(bucket["last_used"]):
                     bucket["last_used"] = w["last_used"]
 
         weapons: list[dict[str, Any]] = []
         for bucket in sorted(
             weapons_merged.values(),
-            key=lambda x: (-(x["kills"] + x["bot_kills"]), -x["kills"], x["weapon_name"]),
+            key=lambda x: (
+                -(x["kills"] + x["bot_kills"]),
+                -x["kills"],
+                -x["shots_fired"],
+                x["weapon_name"],
+            ),
         ):
             wk = bucket["kills"]
             whs = bucket["headshots"]
+            wshots = bucket["shots_fired"]
+            wtotal_hits = bucket["shots_hit"] + bucket["bot_shots_hit"]
             bucket["headshot_pct"] = round((whs / wk) * 100.0, 1) if wk > 0 else 0.0
+            bucket["accuracy_pct"] = (
+                round(min(100.0, (wtotal_hits / wshots) * 100.0), 1) if wshots > 0 else 0.0
+            )
             weapons.append(bucket)
+
+        overall_acc_pct = (
+            round(min(100.0, ((total_shots_hit + total_bot_shots_hit) / total_shots_fired) * 100.0), 1)
+            if total_shots_fired > 0
+            else 0.0
+        )
 
         monthly_data = None
         if monthly:
@@ -1064,6 +1160,10 @@ class RankingStore:
                 "bot_kills": bot_kills,
                 "best_killstreak": best_streak,
                 "melee_kills": melee_kills,
+                "shots_fired": total_shots_fired,
+                "shots_hit": total_shots_hit,
+                "bot_shots_hit": total_bot_shots_hit,
+                "accuracy_pct": overall_acc_pct,
                 "last_seen": combat["last_seen"] if combat else None,
             },
             "monthly": monthly_data,
