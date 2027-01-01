@@ -24,6 +24,11 @@ function statusDotClass(status: string): string {
   return 'bg-emerald-400'
 }
 
+function extractInviteCode(url: string): string | null {
+  const m = url.match(/(?:discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\/([A-Za-z0-9-]+)/i)
+  return m ? m[1] : null
+}
+
 export function DiscordWidgetCard({
   serverId,
   fallbackInviteUrl,
@@ -65,7 +70,11 @@ export function DiscordWidgetCard({
   }
 
   const inviteUrl = data?.invite_url || fallbackInviteUrl || ''
-  const activeVoiceChannels = (data?.channels ?? []).filter((ch) => ch.members.length > 0)
+  const inviteCode = inviteUrl ? extractInviteCode(inviteUrl) : null
+  const appDeepLink = inviteCode
+    ? `discord://-/invite/${inviteCode}`
+    : `discord://-/channels/${serverId}`
+  const channels = data?.channels ?? []
   const members = data?.members ?? []
 
   return (
@@ -105,48 +114,75 @@ export function DiscordWidgetCard({
           </div>
         ) : (
           <div className="mt-3 space-y-3">
-            {/* Active Voice Channels */}
-            {activeVoiceChannels.length > 0 && (
+            {/* Voice Channels (always visible; clicking opens channel in Discord app) */}
+            {channels.length > 0 && (
               <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider text-indigo-300 uppercase">
-                  <Headphones className="h-3 w-3" />
-                  {pt ? 'Em Chamada de Voz' : 'In Voice Comms'}
+                <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-wider text-indigo-300 uppercase">
+                  <span className="flex items-center gap-1.5">
+                    <Headphones className="h-3 w-3" />
+                    {pt ? 'Canais de Voz' : 'Voice Channels'}
+                  </span>
+                  <span className="text-slate-500">{channels.length}</span>
                 </div>
                 <div className="space-y-1.5">
-                  {activeVoiceChannels.slice(0, 4).map((ch) => (
-                    <div
-                      key={ch.id}
-                      className="rounded-md border border-indigo-400/25 bg-[#0d1726]/80 px-2.5 py-2"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-indigo-200">
-                        <span className="flex min-w-0 items-center gap-1.5 truncate">
-                          <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                          <span className="truncate">{ch.name}</span>
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                          {ch.members.length}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {ch.members.slice(0, 8).map((m) => (
+                  {channels.slice(0, 8).map((ch) => {
+                    const hasUsers = ch.members.length > 0
+                    const chAppUrl = `discord://-/channels/${serverId}/${ch.id}`
+                    return (
+                      <a
+                        key={ch.id}
+                        href={chAppUrl}
+                        title={
+                          pt
+                            ? `Entrar em "${ch.name}" no app do Discord`
+                            : `Join "${ch.name}" in Discord app`
+                        }
+                        className={`block rounded-md border px-2.5 py-2 transition ${
+                          hasUsers
+                            ? 'border-indigo-400/35 bg-[#0d1726]/90 hover:border-indigo-400/70'
+                            : 'border-[#1a2e40] bg-[#0a131d]/75 hover:border-indigo-400/40 hover:bg-[#0d1726]/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
                           <span
-                            key={m.id || m.username}
-                            className="inline-flex items-center gap-1 rounded bg-[#09121c] px-1.5 py-0.5 text-[10px] text-slate-200"
+                            className={`flex min-w-0 items-center gap-1.5 truncate ${
+                              hasUsers ? 'text-indigo-100' : 'text-slate-300'
+                            }`}
                           >
-                            {m.avatar_url && (
-                              <img
-                                src={m.avatar_url}
-                                alt=""
-                                loading="lazy"
-                                className="h-3.5 w-3.5 rounded-full object-cover"
-                              />
-                            )}
-                            <span className="max-w-[110px] truncate">{m.username}</span>
+                            <Volume2
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                hasUsers ? 'text-emerald-400' : 'text-slate-500'
+                              }`}
+                            />
+                            <span className="truncate">{ch.name}</span>
                           </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                          <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                            {hasUsers ? ch.members.length : '0'}
+                          </span>
+                        </div>
+                        {hasUsers && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {ch.members.slice(0, 8).map((m) => (
+                              <span
+                                key={m.id || m.username}
+                                className="inline-flex items-center gap-1 rounded bg-[#09121c] px-1.5 py-0.5 text-[10px] text-slate-200"
+                              >
+                                {m.avatar_url && (
+                                  <img
+                                    src={m.avatar_url}
+                                    alt=""
+                                    loading="lazy"
+                                    className="h-3.5 w-3.5 rounded-full object-cover"
+                                  />
+                                )}
+                                <span className="max-w-[110px] truncate">{m.username}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </a>
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -208,18 +244,26 @@ export function DiscordWidgetCard({
         )}
       </div>
 
-      {inviteUrl && (
+      <div className="mt-4 space-y-1.5">
         <a
-          href={inviteUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/20 px-3 py-2 font-display text-xs font-bold tracking-wider text-indigo-100 uppercase transition hover:border-[#5865F2] hover:bg-[#5865F2]/35"
+          href={appDeepLink}
+          className="flex w-full items-center justify-center gap-2 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/20 px-3 py-2 font-display text-xs font-bold tracking-wider text-indigo-100 uppercase transition hover:border-[#5865F2] hover:bg-[#5865F2]/35"
         >
           <DiscordMark className="h-4 w-4 text-indigo-200" />
-          <span>{pt ? 'Entrar no Discord' : 'Join Discord'}</span>
+          <span>{pt ? 'Abrir no App Discord' : 'Open in Discord App'}</span>
           <ExternalLink className="h-3.5 w-3.5 opacity-80" />
         </a>
-      )}
+        {inviteUrl && (
+          <a
+            href={inviteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block text-center font-mono text-[10px] text-slate-400 transition hover:text-indigo-300 hover:underline"
+          >
+            {pt ? 'ou abrir convite no navegador' : 'or open invite in browser'}
+          </a>
+        )}
+      </div>
     </section>
   )
 }
