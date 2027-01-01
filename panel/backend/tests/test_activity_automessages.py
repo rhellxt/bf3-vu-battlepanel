@@ -102,6 +102,9 @@ def test_activity_summary_and_player_comparator(tmp_path: Path) -> None:
 
     cmp_data = store.compare_players("Alpha", "Bravo")
     assert cmp_data["head_to_head"] == {"a_kills_b": 2, "b_kills_a": 1, "total": 3}
+    assert cmp_data["head_to_head_monthly"]["a_kills_b"] == 2
+    assert cmp_data["head_to_head_monthly"]["b_kills_a"] == 1
+    assert cmp_data["head_to_head_monthly"]["total"] == 3
     assert cmp_data["player_a"]["player_name"] == "Alpha"
     assert cmp_data["player_b"]["player_name"] == "Bravo"
 
@@ -116,6 +119,13 @@ def test_activity_summary_and_player_comparator(tmp_path: Path) -> None:
     assert cmp_empty_month["player_b"]["monthly"] is None
     assert cmp_empty_month["player_b"]["totals"]["kills"] == 8
     assert cmp_empty_month["player_b"]["totals"]["score"] == 1800
+    assert cmp_empty_month["head_to_head"] == {"a_kills_b": 2, "b_kills_a": 1, "total": 3}
+    assert cmp_empty_month["head_to_head_monthly"] == {
+        "month": "2099-01",
+        "a_kills_b": 0,
+        "b_kills_a": 0,
+        "total": 0,
+    }
 
 
 def test_auto_messages_scheduler_rotates_and_respects_min_humans(tmp_path: Path) -> None:

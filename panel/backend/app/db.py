@@ -138,6 +138,16 @@ class RankingStore:
                     PRIMARY KEY (killer_key, victim_key)
                 );
 
+                CREATE TABLE IF NOT EXISTS monthly_player_rivalries (
+                    month TEXT NOT NULL,
+                    killer_key TEXT NOT NULL,
+                    killer_name TEXT NOT NULL,
+                    victim_key TEXT NOT NULL,
+                    victim_name TEXT NOT NULL,
+                    kills INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (month, killer_key, victim_key)
+                );
+
                 CREATE TABLE IF NOT EXISTS player_dogtags (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     killer_key TEXT NOT NULL,
@@ -773,6 +783,7 @@ class RankingStore:
                 # Human-vs-human rivalry & monthly PvP kills tracking
                 if victim_name and not victim_is_bot:
                     v_key = victim_name.strip().lower()
+                    month = self.current_month_key()
                     conn.execute(
                         """
                         INSERT INTO player_rivalries (
@@ -785,6 +796,19 @@ class RankingStore:
                             kills = kills + 1
                         """,
                         (k_key, killer_name, v_key, victim_name),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO monthly_player_rivalries (
+                            month, killer_key, killer_name, victim_key, victim_name, kills
+                        )
+                        VALUES (?, ?, ?, ?, ?, 1)
+                        ON CONFLICT(month, killer_key, victim_key) DO UPDATE SET
+                            killer_name = excluded.killer_name,
+                            victim_name = excluded.victim_name,
+                            kills = kills + 1
+                        """,
+                        (month, k_key, killer_name, v_key, victim_name),
                     )
                     if is_dogtag:
                         conn.execute(
@@ -807,7 +831,6 @@ class RankingStore:
                                 now_iso,
                             ),
                         )
-                    month = self.current_month_key()
                     conn.execute(
                         """
                         INSERT INTO monthly_stats (
@@ -1724,9 +1747,14 @@ class RankingStore:
                 month = self.current_month_key()
                 cur = conn.execute("DELETE FROM monthly_stats WHERE month = ?", (month,))
                 deleted["monthly_stats"] = max(0, int(cur.rowcount))
+                cur_riv = conn.execute(
+                    "DELETE FROM monthly_player_rivalries WHERE month = ?", (month,)
+                )
+                deleted["monthly_player_rivalries"] = max(0, int(cur_riv.rowcount))
             else:
                 for table in (
                     "monthly_stats",
+                    "monthly_player_rivalries",
                     "player_combat_profile",
                     "player_weapon_stats",
                     "player_rivalries",
@@ -1963,13 +1991,16 @@ class RankingStore:
         player_b: str,
         month: str | None = None,
     ) -> dict[str, Any]:
-        prof_a = self.get_player_profile(player_a, month=month)
-        prof_b = self.get_player_profile(player_b, month=month)
+        target_month = month or self.current_month_key()
+        prof_a = self.get_player_profile(player_a, month=target_month)
+        prof_b = self.get_player_profile(player_b, month=target_month)
         name_a = str(prof_a.get("player_name") or player_a).strip().lower()
         name_b = str(prof_b.get("player_name") or player_b).strip().lower()
 
         a_kills_b = 0
         b_kills_a = 0
+        m_a_kills_b = 0
+        m_b_kills_a = 0
         with self._lock, self._connect() as conn:
             row_ab = conn.execute(
                 """
@@ -1987,8 +2018,26 @@ class RankingStore:
                 """,
                 (name_b, name_a),
             ).fetchone()
+            m_row_ab = conn.execute(
+                """
+                SELECT COALESCE(SUM(kills), 0) AS c
+                FROM monthly_player_rivalries
+                WHERE month = ? AND LOWER(killer_name) = ? AND LOWER(victim_name) = ?
+                """,
+                (target_month, name_a, name_b),
+            ).fetchone()
+            m_row_ba = conn.execute(
+                """
+                SELECT COALESCE(SUM(kills), 0) AS c
+                FROM monthly_player_rivalries
+                WHERE month = ? AND LOWER(killer_name) = ? AND LOWER(victim_name) = ?
+                """,
+                (target_month, name_b, name_a),
+            ).fetchone()
             a_kills_b = int(row_ab["c"]) if row_ab else 0
             b_kills_a = int(row_ba["c"]) if row_ba else 0
+            m_a_kills_b = int(m_row_ab["c"]) if m_row_ab else 0
+            m_b_kills_a = int(m_row_ba["c"]) if m_row_ba else 0
 
         return {
             "player_a": prof_a,
@@ -1997,6 +2046,12 @@ class RankingStore:
                 "a_kills_b": a_kills_b,
                 "b_kills_a": b_kills_a,
                 "total": a_kills_b + b_kills_a,
+            },
+            "head_to_head_monthly": {
+                "month": target_month,
+                "a_kills_b": m_a_kills_b,
+                "b_kills_a": m_b_kills_a,
+                "total": m_a_kills_b + m_b_kills_a,
             },
         }
 

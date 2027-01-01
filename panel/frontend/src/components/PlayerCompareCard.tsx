@@ -81,6 +81,7 @@ export function PlayerCompareCard({
   const a = result?.player_a
   const b = result?.player_b
   const h2h = result?.head_to_head
+  const h2hMonthly = result?.head_to_head_monthly
 
   const rows: {
     label: string
@@ -171,7 +172,7 @@ export function PlayerCompareCard({
             </button>
             <div>
               <div className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">
-                {pt ? 'CONFRONTO DIRETO' : 'DIRECT HEAD-TO-HEAD'}
+                {pt ? 'CONFRONTO DIRETO (TOTAL)' : 'DIRECT HEAD-TO-HEAD (TOTAL)'}
               </div>
               <div className="mt-0.5 font-mono text-xl font-black text-white">
                 <span className={h2h.a_kills_b >= h2h.b_kills_a ? 'text-cyan-300' : 'text-slate-400'}>
@@ -182,6 +183,32 @@ export function PlayerCompareCard({
                   {h2h.b_kills_a}
                 </span>
               </div>
+              {h2hMonthly && (
+                <div className="mt-1 inline-flex items-center gap-1.5 rounded border border-[#1f3549]/80 bg-[#0c1824] px-2 py-0.5 font-mono text-[11px]">
+                  <span className="text-[10px] tracking-wider text-slate-400 uppercase">
+                    {pt ? 'Mês' : 'Month'}
+                  </span>
+                  <span
+                    className={
+                      h2hMonthly.total > 0 && h2hMonthly.a_kills_b >= h2hMonthly.b_kills_a
+                        ? 'font-bold text-cyan-300'
+                        : 'text-slate-400'
+                    }
+                  >
+                    {h2hMonthly.a_kills_b}
+                  </span>
+                  <span className="text-slate-600">×</span>
+                  <span
+                    className={
+                      h2hMonthly.total > 0 && h2hMonthly.b_kills_a >= h2hMonthly.a_kills_b
+                        ? 'font-bold text-[#f26b1d]'
+                        : 'text-slate-400'
+                    }
+                  >
+                    {h2hMonthly.b_kills_a}
+                  </span>
+                </div>
+              )}
             </div>
             <button
               type="button"

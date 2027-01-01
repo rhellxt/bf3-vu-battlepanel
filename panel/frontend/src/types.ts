@@ -522,6 +522,12 @@ export interface PlayerCompareResponse {
     b_kills_a: number
     total: number
   }
+  head_to_head_monthly?: {
+    month: string
+    a_kills_b: number
+    b_kills_a: number
+    total: number
+  }
 }
 
 export interface AutoMessagesResponse {
