@@ -7,6 +7,7 @@ import { ArsenalView } from './components/ArsenalView'
 import { BattleReportsView } from './components/BattleReportsView'
 import { RecordsView } from './components/RecordsView'
 import { GuideView } from './components/GuideView'
+import { DiscordWidgetCard } from './components/DiscordWidgetCard'
 import { HallOfFameCard } from './components/HallOfFameCard'
 import { Header } from './components/Header'
 import { LiveFeedCard } from './components/LiveFeedCard'
@@ -414,19 +415,26 @@ export default function App() {
                 onSelectPlayer={handleOpenPlayer}
               />
 
-              <HallOfFameCard
-                rankings={rankings}
-                locale={locale}
-                t={t}
-                onOpenRanking={(month) => {
-                  if (month !== undefined) {
-                    setSelectedRankingMonth(month)
-                    void refreshRankings(month)
-                  }
-                  handleSelectTab('ranking', month)
-                }}
-                onSelectPlayer={handleOpenPlayer}
-              />
+              <div className="flex min-w-0 flex-col gap-4">
+                <HallOfFameCard
+                  rankings={rankings}
+                  locale={locale}
+                  t={t}
+                  onOpenRanking={(month) => {
+                    if (month !== undefined) {
+                      setSelectedRankingMonth(month)
+                      void refreshRankings(month)
+                    }
+                    handleSelectTab('ranking', month)
+                  }}
+                  onSelectPlayer={handleOpenPlayer}
+                />
+                <DiscordWidgetCard
+                  serverId={status?.meta.community_links?.discord_server_id ?? ''}
+                  fallbackInviteUrl={status?.meta.community_links?.discord_url}
+                  locale={locale}
+                />
+              </div>
             </div>
 
             <ActivityChartCard locale={locale} />

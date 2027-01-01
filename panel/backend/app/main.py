@@ -303,6 +303,7 @@ class PanelSettingsRequest(BaseModel):
     rules: list[str] | None = Field(default=None, max_length=20)
     ranking_note: str | None = Field(default=None, max_length=600)
     discord_url: str | None = Field(default=None, max_length=300)
+    discord_server_id: str | None = Field(default=None, max_length=32)
     whatsapp_url: str | None = Field(default=None, max_length=300)
     website_url: str | None = Field(default=None, max_length=300)
     sync_server_name: bool = False
@@ -437,6 +438,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     collector.set_last_report_time_provider(lambda: event_listener.last_report_saved_at)
     collector.set_pending_round_provider(lambda: event_listener.has_pending_round_over)
     limiter = LoginRateLimiter()
+    discord_widget_cache: dict[str, Any] = {"server_id": "", "fetched_at": 0.0, "payload": None}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -492,6 +494,155 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         return resp
 
     # --- Public read-only endpoints ---
+
+    @app.get("/api/discord-widget")
+    def get_discord_widget() -> dict[str, Any]:
+        """Proxy and cache Discord's public Server Widget JSON (no bot token required)."""
+        overrides = store.get_panel_settings()
+        server_id = str(overrides.get("discord_server_id") or "").strip()
+        configured_invite = str(overrides.get("discord_url") or "").strip()
+        if not server_id:
+            return {
+                "configured": False,
+                "online": False,
+                "server_id": "",
+                "server_name": "",
+                "presence_count": 0,
+                "invite_url": configured_invite,
+                "channels": [],
+                "members": [],
+                "error": None,
+            }
+
+        now_mono = datetime.now(timezone.utc).timestamp()
+        if (
+            discord_widget_cache.get("server_id") == server_id
+            and discord_widget_cache.get("payload") is not None
+            and (now_mono - float(discord_widget_cache.get("fetched_at") or 0.0)) < 60.0
+        ):
+            cached = dict(discord_widget_cache["payload"])
+            if configured_invite:
+                cached["invite_url"] = configured_invite
+            return cached
+
+        widget_url = f"https://discord.com/api/guilds/{server_id}/widget.json"
+        req = urllib.request.Request(
+            widget_url,
+            headers={"User-Agent": "BF3-VU-BattlePanel/1.0", "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                raw_data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            err_msg = (
+                "Discord Server Widget is disabled in Server Settings → Widget"
+                if exc.code == 403
+                else f"Discord API returned HTTP {exc.code}"
+            )
+            return {
+                "configured": True,
+                "online": False,
+                "server_id": server_id,
+                "server_name": "",
+                "presence_count": 0,
+                "invite_url": configured_invite,
+                "channels": [],
+                "members": [],
+                "error": err_msg,
+            }
+        except Exception:
+            return {
+                "configured": True,
+                "online": False,
+                "server_id": server_id,
+                "server_name": "",
+                "presence_count": 0,
+                "invite_url": configured_invite,
+                "channels": [],
+                "members": [],
+                "error": "Unable to reach Discord widget API",
+            }
+
+        if not isinstance(raw_data, dict):
+            raw_data = {}
+
+        raw_channels = raw_data.get("channels") if isinstance(raw_data.get("channels"), list) else []
+        raw_members = raw_data.get("members") if isinstance(raw_data.get("members"), list) else []
+
+        status_rank = {"online": 0, "idle": 1, "dnd": 2}
+        parsed_members: list[dict[str, Any]] = []
+        members_by_channel: dict[str, list[dict[str, Any]]] = {}
+        for m in raw_members:
+            if not isinstance(m, dict):
+                continue
+            uname = str(m.get("username") or "").strip()
+            if not uname:
+                continue
+            ch_id = str(m.get("channel_id") or "").strip()
+            game_obj = m.get("game")
+            game_name = str(game_obj.get("name") or "").strip() if isinstance(game_obj, dict) else ""
+            entry = {
+                "id": str(m.get("id") or ""),
+                "username": uname,
+                "status": str(m.get("status") or "online"),
+                "avatar_url": str(m.get("avatar_url") or ""),
+                "game": game_name,
+                "channel_id": ch_id,
+            }
+            parsed_members.append(entry)
+            if ch_id:
+                members_by_channel.setdefault(ch_id, []).append(entry)
+
+        parsed_members.sort(
+            key=lambda x: (
+                0 if x["channel_id"] else 1,
+                status_rank.get(x["status"], 3),
+                x["username"].lower(),
+            )
+        )
+
+        parsed_channels: list[dict[str, Any]] = []
+        for ch in sorted(
+            [c for c in raw_channels if isinstance(c, dict)],
+            key=lambda c: int(c.get("position", 0) or 0),
+        ):
+            cid = str(ch.get("id") or "").strip()
+            cname = str(ch.get("name") or "").strip()
+            if not cid or not cname:
+                continue
+            ch_members = members_by_channel.get(cid, [])
+            parsed_channels.append(
+                {
+                    "id": cid,
+                    "name": cname,
+                    "members": [
+                        {
+                            "id": cm["id"],
+                            "username": cm["username"],
+                            "avatar_url": cm["avatar_url"],
+                        }
+                        for cm in ch_members
+                    ],
+                }
+            )
+
+        invite_url = configured_invite or str(raw_data.get("instant_invite") or "").strip()
+        payload = {
+            "configured": True,
+            "online": True,
+            "server_id": server_id,
+            "server_name": str(raw_data.get("name") or "Discord"),
+            "presence_count": max(0, int(raw_data.get("presence_count", len(parsed_members)) or 0)),
+            "invite_url": invite_url,
+            "channels": parsed_channels[:12],
+            "members": parsed_members[:24],
+            "error": None,
+        }
+        discord_widget_cache["server_id"] = server_id
+        discord_widget_cache["fetched_at"] = now_mono
+        discord_widget_cache["payload"] = payload
+        return payload
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -1067,6 +1218,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 else list(cfg.server_rules),
                 "ranking_note": panel_overrides.get("ranking_note") or "",
                 "discord_url": panel_overrides.get("discord_url") or "",
+                "discord_server_id": panel_overrides.get("discord_server_id") or "",
                 "whatsapp_url": panel_overrides.get("whatsapp_url") or "",
                 "website_url": panel_overrides.get("website_url") or "",
             },
@@ -1236,6 +1388,16 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 if v and not (v.startswith("http://") or v.startswith("https://")):
                     raise HTTPException(status_code=400, detail=f"Invalid URL for {link_key}")
                 updates[link_key] = v or None
+        if body.discord_server_id is not None:
+            sid = body.discord_server_id.strip()
+            if sid and (not sid.isdigit() or not (15 <= len(sid) <= 22)):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid Discord Server ID (expected 15-22 digit numeric ID)",
+                )
+            updates["discord_server_id"] = sid or None
+            discord_widget_cache["fetched_at"] = 0.0
+            discord_widget_cache["payload"] = None
 
         saved = store.set_panel_settings(updates)
         synced_rcon = False

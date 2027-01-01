@@ -10,6 +10,7 @@ import type {
   BattleRecordsResponse,
   BattleReportDetail,
   BattleReportSummary,
+  DiscordWidgetResponse,
   FunBotsConfigResponse,
   LiveFeedResponse,
   MapListPreset,
@@ -46,6 +47,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getStatus: () => request<ServerStatus>('/api/status'),
+  getDiscordWidget: () => request<DiscordWidgetResponse>('/api/discord-widget'),
   getRankings: (limit = 20, month?: string) => {
     const params = new URLSearchParams({ limit: String(limit) })
     if (month) params.set('month', month)
@@ -227,6 +229,7 @@ export const api = {
     rules?: string[]
     ranking_note?: string
     discord_url?: string
+    discord_server_id?: string
     whatsapp_url?: string
     website_url?: string
     sync_server_name?: boolean

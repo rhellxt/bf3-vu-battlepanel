@@ -4,6 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Native Discord Community Widget Card (`main.py`, `collector.py`, `AdminSettingsPanel.tsx`,
+  `DiscordWidgetCard.tsx`, `App.tsx`, `types.ts`, `api.ts`):** Added optional `discord_server_id`
+  setting in Admin Panel Settings and a cached `/api/discord-widget` proxy to Discord's public
+  Server Widget JSON (no bot token required), rendering a BF3 HUD-styled Discord card below the
+  Hall of Fame on the Dashboard with live online count, active voice channels, online members, and
+  a direct Join Discord button.
 - **Per-Weapon Accuracy Telemetry — Shots, PvP Hits & Bot Hits (`mods/BattlePanelTelemetry` v1.4.0,
   `db.py`, `battle_reports.py`, `types.ts`, `PlayerStatsModal.tsx`):** Extended
   `BattlePanelTelemetry` to track per-weapon shots fired (`primaryAmmo` delta) and infantry hits

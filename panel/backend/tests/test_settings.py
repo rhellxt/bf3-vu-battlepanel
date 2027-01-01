@@ -179,3 +179,93 @@ def test_server_banner_upload_serve_and_delete(tmp_path: Path) -> None:
     deleted = client.delete("/api/admin/server-banner")
     assert deleted.status_code == 200
     assert client.get("/server-banner.jpg").status_code == 404
+
+
+def test_discord_widget_settings_and_proxy(tmp_path: Path, monkeypatch) -> None:
+    import json
+    from unittest.mock import MagicMock
+    from fastapi.testclient import TestClient
+    from app.config import load_settings
+    from app.main import create_app
+
+    db_path = tmp_path / "discord_widget.db"
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("ADMIN_USERNAME", "super")
+    monkeypatch.setenv("ADMIN_PASSWORD", "SuperSecretPassword!")
+    monkeypatch.setenv("SESSION_SECRET", "c" * 64)
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+
+    app = create_app(settings=load_settings(), start_collector=False)
+    client = TestClient(app)
+
+    # Unconfigured by default
+    unconf = client.get("/api/discord-widget")
+    assert unconf.status_code == 200
+    assert unconf.json()["configured"] is False
+
+    login = client.post(
+        "/api/auth/login",
+        json={"username": "super", "password": "SuperSecretPassword!"},
+    )
+    assert login.status_code == 200
+
+    # Reject invalid non-snowflake Discord Server ID
+    bad = client.put("/api/admin/panel-settings", json={"discord_server_id": "abc123"})
+    assert bad.status_code == 400
+
+    # Save valid Discord Server ID and custom invite URL
+    ok = client.put(
+        "/api/admin/panel-settings",
+        json={
+            "discord_server_id": "123456789012345678",
+            "discord_url": "https://discord.gg/sorocabagamers",
+        },
+    )
+    assert ok.status_code == 200
+
+    fake_widget = {
+        "id": "123456789012345678",
+        "name": "Sorocaba Gamers BF3",
+        "instant_invite": "https://discord.com/invite/fallback",
+        "presence_count": 3,
+        "channels": [
+            {"id": "ch1", "name": "Squad Alpha", "position": 1},
+            {"id": "ch2", "name": "Lobby", "position": 0},
+        ],
+        "members": [
+            {"id": "u1", "username": "rhellxt", "status": "online", "avatar_url": "https://cdn.example/1.png", "channel_id": "ch1", "game": {"name": "Battlefield 3"}},
+            {"id": "u2", "username": "Uisque", "status": "idle", "avatar_url": "https://cdn.example/2.png"},
+        ],
+    }
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(fake_widget).encode("utf-8")
+
+    mock_open = MagicMock(return_value=_FakeResp())
+    monkeypatch.setattr("urllib.request.urlopen", mock_open)
+
+    res = client.get("/api/discord-widget")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["configured"] is True
+    assert body["online"] is True
+    assert body["server_name"] == "Sorocaba Gamers BF3"
+    assert body["presence_count"] == 3
+    assert body["invite_url"] == "https://discord.gg/sorocabagamers"
+    assert [c["name"] for c in body["channels"]] == ["Lobby", "Squad Alpha"]
+    assert body["channels"][1]["members"][0]["username"] == "rhellxt"
+    assert body["members"][0]["username"] == "rhellxt"
+    assert body["members"][0]["game"] == "Battlefield 3"
+    assert mock_open.call_count == 1
+
+    # Second call hits 60s in-memory cache
+    res2 = client.get("/api/discord-widget")
+    assert res2.status_code == 200
+    assert mock_open.call_count == 1

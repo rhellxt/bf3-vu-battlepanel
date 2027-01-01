@@ -186,6 +186,7 @@ export function AdminSettingsPanel({
   const [rulesText, setRulesText] = useState('')
   const [rankingNote, setRankingNote] = useState('')
   const [discordUrl, setDiscordUrl] = useState('')
+  const [discordServerId, setDiscordServerId] = useState('')
   const [whatsappUrl, setWhatsappUrl] = useState('')
   const [websiteUrl, setWebsiteUrl] = useState('')
   const [bannerDraftDataUrl, setBannerDraftDataUrl] = useState<string | null>(null)
@@ -223,6 +224,7 @@ export function AdminSettingsPanel({
       setRulesText(data.panel.rules.join('\n'))
       setRankingNote(data.panel.ranking_note)
       setDiscordUrl(data.panel.discord_url ?? '')
+      setDiscordServerId(data.panel.discord_server_id ?? '')
       setWhatsappUrl(data.panel.whatsapp_url ?? '')
       setWebsiteUrl(data.panel.website_url ?? '')
       setSoldierHealth(data.vars['vars.soldierHealth'] ?? '100')
@@ -291,6 +293,7 @@ export function AdminSettingsPanel({
         rules,
         ranking_note: rankingNote,
         discord_url: discordUrl,
+        discord_server_id: discordServerId,
         whatsapp_url: whatsappUrl,
         website_url: websiteUrl,
       })
@@ -983,7 +986,7 @@ export function AdminSettingsPanel({
                 />
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
                     Discord URL
@@ -994,6 +997,24 @@ export function AdminSettingsPanel({
                     onChange={(e) => setDiscordUrl(e.target.value)}
                     placeholder="https://discord.gg/..."
                     className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    {isPt ? 'Discord Server ID (Widget)' : 'Discord Server ID (Widget)'}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={discordServerId}
+                    onChange={(e) => setDiscordServerId(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="123456789012345678"
+                    title={
+                      isPt
+                        ? 'Ative o Widget do Servidor nas configurações do Discord para exibir membros online e canais de voz no Dashboard'
+                        : 'Enable Server Widget in Discord Server Settings to display online members and voice channels on the Dashboard'
+                    }
+                    className="mt-1 w-full rounded border border-[#233b50] bg-[#0a131c] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400"
                   />
                 </div>
                 <div>

@@ -15,6 +15,7 @@ export interface ServerMeta {
   frequency_mode?: string
   community_links?: {
     discord_url?: string
+    discord_server_id?: string
     whatsapp_url?: string
     website_url?: string
   }
@@ -166,6 +167,7 @@ export interface AdminSettingsResponse {
     rules: string[]
     ranking_note: string
     discord_url?: string
+    discord_server_id?: string
     whatsapp_url?: string
     website_url?: string
   }
@@ -536,6 +538,37 @@ export interface PlayerCompareResponse {
     b_kills_a: number
     total: number
   }
+}
+
+export interface DiscordWidgetMember {
+  id: string
+  username: string
+  status: string
+  avatar_url: string
+  game: string
+  channel_id: string
+}
+
+export interface DiscordWidgetChannel {
+  id: string
+  name: string
+  members: {
+    id: string
+    username: string
+    avatar_url: string
+  }[]
+}
+
+export interface DiscordWidgetResponse {
+  configured: boolean
+  online: boolean
+  server_id: string
+  server_name: string
+  presence_count: number
+  invite_url: string
+  channels: DiscordWidgetChannel[]
+  members: DiscordWidgetMember[]
+  error: string | null
 }
 
 export interface AutoMessagesResponse {

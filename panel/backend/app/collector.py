@@ -103,6 +103,7 @@ class ServerCollector:
             "frequency_mode": (vu or {}).get("frequency_mode") or "",
             "community_links": {
                 "discord_url": str(overrides.get("discord_url") or ""),
+                "discord_server_id": str(overrides.get("discord_server_id") or ""),
                 "whatsapp_url": str(overrides.get("whatsapp_url") or ""),
                 "website_url": str(overrides.get("website_url") or ""),
             },
