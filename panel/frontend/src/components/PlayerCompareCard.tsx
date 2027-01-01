@@ -90,8 +90,10 @@ export function PlayerCompareCard({
       ? [
           { label: pt ? 'K/D PvP (sem bots)' : 'PvP K/D (no bots)', valA: getPvpKd(a), valB: getPvpKd(b), fmt: (v) => v.toFixed(2) },
           { label: pt ? 'K/D Geral (com bots)' : 'Overall K/D', valA: getOverallKd(a), valB: getOverallKd(b), fmt: (v) => v.toFixed(2) },
-          { label: pt ? 'Abates (Mês)' : 'Monthly Kills', valA: a.monthly?.kills ?? a.combat.kills, valB: b.monthly?.kills ?? b.combat.kills },
+          { label: pt ? 'Abates (Mês)' : 'Monthly Kills', valA: a.monthly?.kills ?? 0, valB: b.monthly?.kills ?? 0 },
           { label: pt ? 'Score (Mês)' : 'Monthly Score', valA: a.monthly?.score ?? 0, valB: b.monthly?.score ?? 0 },
+          { label: pt ? 'Abates (Total)' : 'Total Kills', valA: a.totals?.kills ?? 0, valB: b.totals?.kills ?? 0 },
+          { label: pt ? 'Score (Total)' : 'Total Score', valA: a.totals?.score ?? 0, valB: b.totals?.score ?? 0 },
           { label: 'Headshot %', valA: a.combat.headshot_pct, valB: b.combat.headshot_pct, fmt: (v) => `${v.toFixed(1)}%` },
           { label: pt ? 'Melhor Killstreak' : 'Best Killstreak', valA: a.combat.best_killstreak, valB: b.combat.best_killstreak },
         ]
@@ -191,9 +193,9 @@ export function PlayerCompareCard({
           {/* Stat Comparison Bars */}
           <div className="space-y-2">
             {rows.map((row) => {
-              const sum = Math.max(0.01, row.valA + row.valB)
-              const pctA = Math.round((row.valA / sum) * 100)
-              const pctB = 100 - pctA
+              const total = row.valA + row.valB
+              const pctA = total > 0 ? Math.round((row.valA / total) * 100) : 0
+              const pctB = total > 0 ? 100 - pctA : 0
               const fmt = row.fmt ?? ((v: number) => v.toLocaleString(locale))
               return (
                 <div key={row.label} className="space-y-1">

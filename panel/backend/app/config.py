@@ -71,6 +71,7 @@ class Settings:
     poll_interval_seconds: int
     rank_flush_interval_seconds: int
     static_dir: str
+    ranking_timezone: str = "UTC"
 
 
 def _normalize_locale(raw: str) -> str:
@@ -126,4 +127,9 @@ def load_settings() -> Settings:
         poll_interval_seconds=max(3, _env_int("POLL_INTERVAL_SECONDS", 5)),
         rank_flush_interval_seconds=max(30, _env_int("RANK_FLUSH_INTERVAL_SECONDS", 300)),
         static_dir=os.getenv("STATIC_DIR", "/app/static"),
+        ranking_timezone=(
+            os.getenv("RANKING_TIMEZONE", "").strip()
+            or os.getenv("TZ", "").strip()
+            or "UTC"
+        ),
     )

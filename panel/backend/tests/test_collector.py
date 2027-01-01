@@ -162,3 +162,40 @@ def test_monthly_stats_migrates_and_merges_guid_duplicates(tmp_path: Path) -> No
     by_name_after = {r["name"]: r for r in rankings_after}
     assert by_name_after["rhellxt"]["kills"] == 724
     assert by_name_after["rhellxt"]["score"] == 152851
+
+
+def test_current_month_key_respects_ranking_timezone(monkeypatch, tmp_path) -> None:
+    from datetime import datetime, timezone
+    from app.config import load_settings
+    from app.db import current_month_key, resolve_ranking_timezone
+
+    # 2027-01-01 00:00:00 UTC == 2026-12-31 21:00:00 America/Sao_Paulo
+    utc_midnight = datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    # 2027-01-01 02:59:59 UTC == 2026-12-31 23:59:59 America/Sao_Paulo
+    sp_before_midnight = datetime(2027, 1, 1, 2, 59, 59, tzinfo=timezone.utc)
+    # 2027-01-01 03:00:00 UTC == 2027-01-01 00:00:00 America/Sao_Paulo
+    sp_midnight = datetime(2027, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+
+    assert current_month_key(utc_midnight, tz="UTC") == "2027-01"
+    assert current_month_key(utc_midnight, tz="America/Sao_Paulo") == "2026-12"
+    assert current_month_key(sp_before_midnight, tz="America/Sao_Paulo") == "2026-12"
+    assert current_month_key(sp_midnight, tz="America/Sao_Paulo") == "2027-01"
+
+    # Environment variable precedence: RANKING_TIMEZONE > TZ > UTC
+    monkeypatch.delenv("RANKING_TIMEZONE", raising=False)
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    assert current_month_key(utc_midnight) == "2026-12"
+    assert load_settings().ranking_timezone == "America/Sao_Paulo"
+
+    monkeypatch.setenv("RANKING_TIMEZONE", "UTC")
+    assert current_month_key(utc_midnight) == "2027-01"
+    assert load_settings().ranking_timezone == "UTC"
+
+    # Invalid timezone degrades gracefully to UTC
+    assert resolve_ranking_timezone("Invalid/Timezone_Name") == timezone.utc
+    assert current_month_key(utc_midnight, tz="Invalid/Timezone_Name") == "2027-01"
+
+    # RankingStore uses its configured ranking_timezone
+    store = RankingStore(str(tmp_path / "tz_rankings.db"), ranking_timezone="America/Sao_Paulo")
+    assert store.current_month_key(utc_midnight) == "2026-12"
+    assert store.current_month_key(sp_midnight) == "2027-01"

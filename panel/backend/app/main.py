@@ -33,7 +33,7 @@ from .auth import (
 )
 from .collector import ServerCollector
 from .config import Settings, load_settings
-from .db import RankingStore, current_month_key
+from .db import RankingStore
 from .event_listener import RconEventListener
 from .maps_catalog import (
     GAMEMODE_LABELS,
@@ -418,7 +418,7 @@ class VuLoadingImageUploadRequest(BaseModel):
 
 def create_app(settings: Settings | None = None, start_collector: bool = True) -> FastAPI:
     cfg = settings or load_settings()
-    store = RankingStore(cfg.db_path)
+    store = RankingStore(cfg.db_path, ranking_timezone=cfg.ranking_timezone)
     banner_file_path = os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)), "server-banner.jpg")
     loading_images_dir = os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)), "loading-images")
     rcon = FrostbiteRconClient(
@@ -508,7 +508,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.get("/api/rankings")
     def get_rankings(month: str | None = None, limit: int = 20) -> dict[str, Any]:
         safe_limit = max(1, min(limit, 50))
-        current_month = current_month_key()
+        current_month = store.current_month_key()
         target_month = month or current_month
         return {
             "month": target_month,

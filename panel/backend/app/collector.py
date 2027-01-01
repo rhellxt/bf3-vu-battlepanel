@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemetry
 from .config import Settings
-from .db import RankingStore, current_month_key
+from .db import RankingStore
 from .geoip import GeoIpResolver
 from .rcon import FrostbiteRconClient, RconError
 
@@ -267,7 +267,7 @@ class ServerCollector:
         now: float,
         bot_count: int = 0,
     ) -> None:
-        month = current_month_key()
+        month = self._store.current_month_key()
         round_sig = (
             str(server.get("map_id", "")),
             int(server.get("rounds_played", 0)),

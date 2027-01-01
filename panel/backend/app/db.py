@@ -2,29 +2,61 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 import json
+import logging
 import os
 import sqlite3
 import threading
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .weapons_catalog import normalize_weapon
 
+logger = logging.getLogger("bf3panel.db")
 
-def current_month_key(now: datetime | None = None) -> str:
-    dt = now or datetime.now(timezone.utc)
+
+def resolve_ranking_timezone(tz_name: str | None = None) -> tzinfo:
+    """Resolve the IANA timezone used for monthly ranking boundaries (defaults to UTC)."""
+    candidate = (
+        tz_name.strip()
+        if tz_name is not None
+        else (os.getenv("RANKING_TIMEZONE", "").strip() or os.getenv("TZ", "").strip())
+    )
+    if not candidate or candidate.upper() in {"UTC", "ETC/UTC", "Z"}:
+        return timezone.utc
+    try:
+        return ZoneInfo(candidate)
+    except (ZoneInfoNotFoundError, ValueError):
+        logger.warning("Invalid ranking timezone %r; falling back to UTC", candidate)
+        return timezone.utc
+
+
+def current_month_key(now: datetime | None = None, tz: tzinfo | str | None = None) -> str:
+    target_tz = tz if isinstance(tz, tzinfo) else resolve_ranking_timezone(tz)
+    if now is None:
+        dt = datetime.now(target_tz)
+    elif now.tzinfo is not None:
+        dt = now.astimezone(target_tz)
+    else:
+        dt = now
     return dt.strftime("%Y-%m")
 
 
 class RankingStore:
-    def __init__(self, db_path: str) -> None:
+    def __init__(self, db_path: str, ranking_timezone: str | None = None) -> None:
         self._db_path = db_path
+        self._ranking_tz = (
+            resolve_ranking_timezone(ranking_timezone) if ranking_timezone is not None else None
+        )
         self._lock = threading.Lock()
         parent = os.path.dirname(os.path.abspath(db_path))
         if parent:
             os.makedirs(parent, exist_ok=True)
         self._init_schema()
+
+    def current_month_key(self, now: datetime | None = None) -> str:
+        return current_month_key(now=now, tz=self._ranking_tz)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=5.0)
@@ -436,7 +468,7 @@ class RankingStore:
             )
 
     def get_monthly_rankings(self, month: str | None = None, limit: int = 25) -> list[dict[str, Any]]:
-        target = month or current_month_key()
+        target = month or self.current_month_key()
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 """
@@ -511,7 +543,7 @@ class RankingStore:
         return {str(r["player_key"]): str(r["country_code"] or "") for r in rows}
 
     def get_available_ranking_months(self) -> list[str]:
-        current = current_month_key()
+        current = self.current_month_key()
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT DISTINCT month FROM monthly_stats ORDER BY month DESC"
@@ -528,7 +560,7 @@ class RankingStore:
         exclude_current: bool = True,
         limit: int = 24,
     ) -> list[dict[str, Any]]:
-        current = current_month_key()
+        current = self.current_month_key()
         with self._lock, self._connect() as conn:
             if exclude_current:
                 month_rows = conn.execute(
@@ -775,7 +807,7 @@ class RankingStore:
                                 now_iso,
                             ),
                         )
-                    month = current_month_key()
+                    month = self.current_month_key()
                     conn.execute(
                         """
                         INSERT INTO monthly_stats (
@@ -808,7 +840,7 @@ class RankingStore:
                     """,
                     (v_key, victim_name, now_iso),
                 )
-                month = current_month_key()
+                month = self.current_month_key()
                 conn.execute(
                     """
                     INSERT INTO monthly_stats (
@@ -839,7 +871,7 @@ class RankingStore:
     def get_player_profile(self, player_name: str, month: str | None = None) -> dict[str, Any]:
         """Return Battlelog-style combat profile, monthly stats, weapons breakdown, and rivalries."""
         key = player_name.strip().lower()
-        target_month = month or current_month_key()
+        target_month = month or self.current_month_key()
 
         with self._lock, self._connect() as conn:
             combat = conn.execute(
@@ -856,6 +888,21 @@ class RankingStore:
                 ORDER BY score DESC LIMIT 1
                 """,
                 (target_month, key),
+            ).fetchone()
+
+            totals_row = conn.execute(
+                """
+                SELECT COALESCE(SUM(kills), 0) AS kills,
+                       COALESCE(SUM(deaths), 0) AS deaths,
+                       COALESCE(SUM(pvp_kills), 0) AS pvp_kills,
+                       COALESCE(SUM(pvp_deaths), 0) AS pvp_deaths,
+                       COALESCE(SUM(score), 0) AS score,
+                       COALESCE(SUM(play_seconds), 0) AS play_seconds,
+                       COALESCE(SUM(wins), 0) AS wins
+                FROM monthly_stats
+                WHERE lower(player_name) = ?
+                """,
+                (key,),
             ).fetchone()
 
             weapon_rows = conn.execute(
@@ -997,6 +1044,15 @@ class RankingStore:
                 "last_seen": combat["last_seen"] if combat else None,
             },
             "monthly": monthly_data,
+            "totals": {
+                "kills": int(totals_row["kills"]) if totals_row else 0,
+                "deaths": int(totals_row["deaths"]) if totals_row else 0,
+                "pvp_kills": int(totals_row["pvp_kills"]) if totals_row else 0,
+                "pvp_deaths": int(totals_row["pvp_deaths"]) if totals_row else 0,
+                "score": int(totals_row["score"]) if totals_row else 0,
+                "wins": int(totals_row["wins"]) if totals_row else 0,
+                "play_seconds": int(totals_row["play_seconds"]) if totals_row else 0,
+            },
             "weapons": weapons,
             "dogtag_count": dogtag_count,
             "dogtags": [
@@ -1665,7 +1721,7 @@ class RankingStore:
         deleted: dict[str, int] = {}
         with self._lock, self._connect() as conn:
             if scope == "current_month":
-                month = current_month_key()
+                month = self.current_month_key()
                 cur = conn.execute("DELETE FROM monthly_stats WHERE month = ?", (month,))
                 deleted["monthly_stats"] = max(0, int(cur.rowcount))
             else:

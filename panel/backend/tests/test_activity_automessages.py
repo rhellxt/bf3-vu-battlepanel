@@ -105,6 +105,18 @@ def test_activity_summary_and_player_comparator(tmp_path: Path) -> None:
     assert cmp_data["player_a"]["player_name"] == "Alpha"
     assert cmp_data["player_b"]["player_name"] == "Bravo"
 
+    # Multi-month totals aggregate across all months while an unplayed month returns monthly=None
+    store.add_player_delta("2026-11", "alpha", "Alpha", 10, 4, 2500, 300, 1)
+    store.add_player_delta("2026-12", "alpha", "Alpha", 15, 6, 4000, 600, 2)
+    store.add_player_delta("2026-12", "bravo", "Bravo", 8, 5, 1800, 240, 0)
+    cmp_empty_month = store.compare_players("Alpha", "Bravo", month="2099-01")
+    assert cmp_empty_month["player_a"]["monthly"] is None
+    assert cmp_empty_month["player_a"]["totals"]["kills"] == 25
+    assert cmp_empty_month["player_a"]["totals"]["score"] == 6500
+    assert cmp_empty_month["player_b"]["monthly"] is None
+    assert cmp_empty_month["player_b"]["totals"]["kills"] == 8
+    assert cmp_empty_month["player_b"]["totals"]["score"] == 1800
+
 
 def test_auto_messages_scheduler_rotates_and_respects_min_humans(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path)

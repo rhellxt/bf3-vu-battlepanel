@@ -243,6 +243,15 @@ export interface PlayerProfileResponse {
     play_seconds: number
     last_seen: string
   } | null
+  totals?: {
+    kills: number
+    deaths: number
+    pvp_kills: number
+    pvp_deaths: number
+    score: number
+    wins: number
+    play_seconds: number
+  }
   weapons: WeaponStat[]
   dogtag_count?: number
   dogtags?: PlayerDogtag[]
