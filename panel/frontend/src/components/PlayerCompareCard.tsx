@@ -12,18 +12,25 @@ interface PlayerCompareCardProps {
   onSelectWeapon?: (weaponId: string) => void
 }
 
-function getPvpKd(p: PlayerProfileResponse): number {
+function getPvpKd(p: PlayerProfileResponse, scope: 'total' | 'month'): number {
+  if (scope === 'total') {
+    return p.combat.kd
+  }
   const pk = p.monthly?.pvp_kills ?? 0
   const pd = p.monthly?.pvp_deaths ?? 0
-  if (pk === 0 && pd === 0) return p.combat.kd
+  if (pk === 0 && pd === 0) return 0
   return Number((pk / Math.max(1, pd)).toFixed(2))
 }
 
-function getOverallKd(p: PlayerProfileResponse): number {
-  if (p.monthly) {
-    return Number((p.monthly.kills / Math.max(1, p.monthly.deaths)).toFixed(2))
+function getOverallKd(p: PlayerProfileResponse, scope: 'total' | 'month'): number {
+  if (scope === 'total') {
+    const tk = p.totals?.kills ?? 0
+    const td = p.totals?.deaths ?? 0
+    if (tk === 0 && td === 0) return p.combat.kd
+    return Number((tk / Math.max(1, td)).toFixed(2))
   }
-  return p.combat.kd
+  if (!p.monthly || (p.monthly.kills === 0 && p.monthly.deaths === 0)) return 0
+  return Number((p.monthly.kills / Math.max(1, p.monthly.deaths)).toFixed(2))
 }
 
 export function PlayerCompareCard({
@@ -33,6 +40,7 @@ export function PlayerCompareCard({
   onSelectWeapon,
 }: PlayerCompareCardProps) {
   const pt = locale === 'pt-BR'
+  const [scope, setScope] = useState<'total' | 'month'>('total')
   const [players, setPlayers] = useState<string[]>([])
   const [playerA, setPlayerA] = useState('')
   const [playerB, setPlayerB] = useState('')
@@ -82,6 +90,7 @@ export function PlayerCompareCard({
   const b = result?.player_b
   const h2h = result?.head_to_head
   const h2hMonthly = result?.head_to_head_monthly
+  const activeH2h = scope === 'month' && h2hMonthly ? h2hMonthly : h2h
 
   const rows: {
     label: string
@@ -90,26 +99,60 @@ export function PlayerCompareCard({
     fmt?: (v: number) => string
   }[] =
     a && b
-      ? [
-          { label: pt ? 'K/D PvP (sem bots)' : 'PvP K/D (no bots)', valA: getPvpKd(a), valB: getPvpKd(b), fmt: (v) => v.toFixed(2) },
-          { label: pt ? 'K/D Geral (com bots)' : 'Overall K/D', valA: getOverallKd(a), valB: getOverallKd(b), fmt: (v) => v.toFixed(2) },
-          { label: pt ? 'Abates (Mês)' : 'Monthly Kills', valA: a.monthly?.kills ?? 0, valB: b.monthly?.kills ?? 0 },
-          { label: pt ? 'Score (Mês)' : 'Monthly Score', valA: a.monthly?.score ?? 0, valB: b.monthly?.score ?? 0 },
-          { label: pt ? 'Abates (Total)' : 'Total Kills', valA: a.totals?.kills ?? 0, valB: b.totals?.kills ?? 0 },
-          { label: pt ? 'Score (Total)' : 'Total Score', valA: a.totals?.score ?? 0, valB: b.totals?.score ?? 0 },
-          { label: 'Headshot %', valA: a.combat.headshot_pct, valB: b.combat.headshot_pct, fmt: (v) => `${v.toFixed(1)}%` },
-          { label: pt ? 'Melhor Killstreak' : 'Best Killstreak', valA: a.combat.best_killstreak, valB: b.combat.best_killstreak },
-        ]
+      ? scope === 'total'
+        ? [
+            { label: pt ? 'K/D PvP (sem bots)' : 'PvP K/D (no bots)', valA: getPvpKd(a, 'total'), valB: getPvpKd(b, 'total'), fmt: (v) => v.toFixed(2) },
+            { label: pt ? 'K/D Geral (com bots)' : 'Overall K/D', valA: getOverallKd(a, 'total'), valB: getOverallKd(b, 'total'), fmt: (v) => v.toFixed(2) },
+            { label: pt ? 'Abates' : 'Kills', valA: a.totals?.kills ?? 0, valB: b.totals?.kills ?? 0 },
+            { label: 'Score', valA: a.totals?.score ?? 0, valB: b.totals?.score ?? 0 },
+            { label: 'Headshot %', valA: a.combat.headshot_pct, valB: b.combat.headshot_pct, fmt: (v) => `${v.toFixed(1)}%` },
+            { label: pt ? 'Melhor Killstreak' : 'Best Killstreak', valA: a.combat.best_killstreak, valB: b.combat.best_killstreak },
+          ]
+        : [
+            { label: pt ? 'K/D PvP (sem bots)' : 'PvP K/D (no bots)', valA: getPvpKd(a, 'month'), valB: getPvpKd(b, 'month'), fmt: (v) => v.toFixed(2) },
+            { label: pt ? 'K/D Geral (com bots)' : 'Overall K/D', valA: getOverallKd(a, 'month'), valB: getOverallKd(b, 'month'), fmt: (v) => v.toFixed(2) },
+            { label: pt ? 'Abates' : 'Kills', valA: a.monthly?.kills ?? 0, valB: b.monthly?.kills ?? 0 },
+            { label: 'Score', valA: a.monthly?.score ?? 0, valB: b.monthly?.score ?? 0 },
+            { label: 'SPM', valA: a.monthly?.spm ?? 0, valB: b.monthly?.spm ?? 0 },
+            { label: pt ? 'Vitórias' : 'Wins', valA: a.monthly?.wins ?? 0, valB: b.monthly?.wins ?? 0 },
+          ]
       : []
 
   return (
     <section className="hud-card rounded-lg p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Swords className="h-4 w-4 text-[#f26b1d]" />
-          <h3 className="hud-title text-sm font-bold tracking-wider text-white">
-            {pt ? 'COMPARADOR DE JOGADORES (1v1)' : 'HEAD-TO-HEAD PLAYER COMPARATOR (1v1)'}
-          </h3>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Swords className="h-4 w-4 text-[#f26b1d]" />
+            <h3 className="hud-title text-sm font-bold tracking-wider text-white">
+              {pt ? 'COMPARADOR DE JOGADORES (1v1)' : 'HEAD-TO-HEAD PLAYER COMPARATOR (1v1)'}
+            </h3>
+          </div>
+
+          <div className="inline-flex rounded-md border border-[#1f374d] bg-[#09131d] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setScope('total')}
+              className={`rounded px-2.5 py-1 font-display text-[11px] font-bold tracking-wider uppercase transition ${
+                scope === 'total'
+                  ? 'bg-[#f26b1d]/25 text-orange-200'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {pt ? 'Total' : 'All-Time'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('month')}
+              className={`rounded px-2.5 py-1 font-display text-[11px] font-bold tracking-wider uppercase transition ${
+                scope === 'month'
+                  ? 'bg-cyan-500/20 text-cyan-200'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {pt ? 'Mês' : 'Month'}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -155,7 +198,7 @@ export function PlayerCompareCard({
         <p className="mt-3 text-center text-xs text-slate-400">
           {pt ? 'Selecione dois jogadores diferentes para comparar.' : 'Select two different players to compare.'}
         </p>
-      ) : loading || !a || !b || !h2h ? (
+      ) : loading || !a || !b || !activeH2h ? (
         <p className="mt-3 text-center text-xs text-slate-500">
           {pt ? 'Carregando comparação...' : 'Loading comparison...'}
         </p>
@@ -172,43 +215,35 @@ export function PlayerCompareCard({
             </button>
             <div>
               <div className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">
-                {pt ? 'CONFRONTO DIRETO (TOTAL)' : 'DIRECT HEAD-TO-HEAD (TOTAL)'}
+                {scope === 'month' && h2hMonthly?.month
+                  ? pt
+                    ? `CONFRONTO DIRETO · ${h2hMonthly.month}`
+                    : `DIRECT HEAD-TO-HEAD · ${h2hMonthly.month}`
+                  : pt
+                    ? 'CONFRONTO DIRETO'
+                    : 'DIRECT HEAD-TO-HEAD'}
               </div>
               <div className="mt-0.5 font-mono text-xl font-black text-white">
-                <span className={h2h.a_kills_b >= h2h.b_kills_a ? 'text-cyan-300' : 'text-slate-400'}>
-                  {h2h.a_kills_b}
+                <span
+                  className={
+                    activeH2h.total > 0 && activeH2h.a_kills_b >= activeH2h.b_kills_a
+                      ? 'text-cyan-300'
+                      : 'text-slate-400'
+                  }
+                >
+                  {activeH2h.a_kills_b}
                 </span>
                 <span className="mx-2 text-slate-600">×</span>
-                <span className={h2h.b_kills_a >= h2h.a_kills_b ? 'text-[#f26b1d]' : 'text-slate-400'}>
-                  {h2h.b_kills_a}
+                <span
+                  className={
+                    activeH2h.total > 0 && activeH2h.b_kills_a >= activeH2h.a_kills_b
+                      ? 'text-[#f26b1d]'
+                      : 'text-slate-400'
+                  }
+                >
+                  {activeH2h.b_kills_a}
                 </span>
               </div>
-              {h2hMonthly && (
-                <div className="mt-1 inline-flex items-center gap-1.5 rounded border border-[#1f3549]/80 bg-[#0c1824] px-2 py-0.5 font-mono text-[11px]">
-                  <span className="text-[10px] tracking-wider text-slate-400 uppercase">
-                    {pt ? 'Mês' : 'Month'}
-                  </span>
-                  <span
-                    className={
-                      h2hMonthly.total > 0 && h2hMonthly.a_kills_b >= h2hMonthly.b_kills_a
-                        ? 'font-bold text-cyan-300'
-                        : 'text-slate-400'
-                    }
-                  >
-                    {h2hMonthly.a_kills_b}
-                  </span>
-                  <span className="text-slate-600">×</span>
-                  <span
-                    className={
-                      h2hMonthly.total > 0 && h2hMonthly.b_kills_a >= h2hMonthly.a_kills_b
-                        ? 'font-bold text-[#f26b1d]'
-                        : 'text-slate-400'
-                    }
-                  >
-                    {h2hMonthly.b_kills_a}
-                  </span>
-                </div>
-              )}
             </div>
             <button
               type="button"

@@ -4,13 +4,12 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
-- **Player Comparator Monthly & All-Time Totals (`db.py`, `types.ts`, `PlayerCompareCard.tsx`, `App.tsx`):**
-  Fixed `Monthly Kills` falling back to all-time PvP kills when a player has no matches in the
-  selected month (now shows `0`, matching `Monthly Score`), added aggregated all-time `totals` to
-  `get_player_profile()`, added **Total Kills** and **Total Score** comparison bars, added
-  per-month head-to-head rivalry tracking (`monthly_player_rivalries`, `head_to_head_monthly`,
-  integrated with `reset_stats`), linked Top Weapon cards straight to the Arsenal weapon detail
-  modal, and kept `0 × 0` comparison bars neutral instead of 100% colored for Player B.
+- **Player Comparator All-Time / Monthly Toggle (`db.py`, `types.ts`, `PlayerCompareCard.tsx`, `App.tsx`):**
+  Added an **All-Time / Month** (`Total / Mês`) toggle to the 1v1 Player Comparator so head-to-head
+  rivalries (`monthly_player_rivalries` / `head_to_head_monthly`, integrated with `reset_stats`),
+  K/D, Kills, Score, SPM, and Wins switch cleanly between all-time `totals` and the selected month
+  without mixing scopes or falling back to all-time kills on empty months; linked Top Weapon cards
+  straight to the Arsenal detail modal; and kept `0 × 0` comparison bars neutral.
 - **Configurable Ranking Rollover Timezone (`db.py`, `config.py`, `collector.py`, `main.py`,
   `requirements.txt`, `.env.example`):** Added `RANKING_TIMEZONE` (with `TZ` fallback and `UTC`
   default) and `tzdata` support so monthly ranking rollovers, PvP monthly stats, and Hall of Fame
