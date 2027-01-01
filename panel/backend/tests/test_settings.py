@@ -269,3 +269,65 @@ def test_discord_widget_settings_and_proxy(tmp_path: Path, monkeypatch) -> None:
     res2 = client.get("/api/discord-widget")
     assert res2.status_code == 200
     assert mock_open.call_count == 1
+
+
+def test_discord_gateway_tracker_full_nicknames_and_voice_states() -> None:
+    from app.discord_gateway import DiscordGatewayTracker
+
+    tracker = DiscordGatewayTracker("fake-bot-token")
+    tracker.handle_dispatch(
+        "GUILD_CREATE",
+        {
+            "id": "496060113010950148",
+            "name": "Sorocaba Gamers",
+            "channels": [
+                {"id": "10", "name": "Chat | Bate-Papo", "type": 2, "position": 0},
+                {"id": "20", "name": "US", "type": 2, "position": 1},
+                {"id": "30", "name": "text-chat", "type": 0, "position": 0},
+            ],
+            "members": [
+                {
+                    "nick": "rhellxt",
+                    "user": {"id": "1001", "username": "rhellxt_user", "global_name": "Rhell", "avatar": "abc123"},
+                },
+                {
+                    "nick": None,
+                    "user": {"id": "1002", "username": "uisque_u", "global_name": "Uisque", "avatar": None},
+                },
+                {
+                    "nick": "SomeBot",
+                    "user": {"id": "9999", "username": "bot", "bot": True},
+                },
+            ],
+            "presences": [
+                {"user": {"id": "1001"}, "status": "online", "activities": [{"type": 0, "name": "Battlefield 3"}]},
+                {"user": {"id": "1002"}, "status": "idle", "activities": []},
+            ],
+            "voice_states": [
+                {"user_id": "1001", "channel_id": "20"},
+            ],
+        },
+    )
+
+    snap = tracker.get_widget_snapshot("496060113010950148", invite_url="https://discord.gg/test")
+    assert snap is not None
+    assert snap["server_name"] == "Sorocaba Gamers"
+    assert snap["presence_count"] == 2  # bot excluded
+    assert [m["username"] for m in snap["members"]] == ["rhellxt", "Uisque"]
+    assert snap["members"][0]["game"] == "Battlefield 3"
+    assert [c["name"] for c in snap["channels"]] == ["Chat | Bate-Papo", "US"]
+    assert snap["channels"][1]["members"][0]["username"] == "rhellxt"
+
+    # Voice move & offline transition update live state
+    tracker.handle_dispatch(
+        "VOICE_STATE_UPDATE",
+        {"guild_id": "496060113010950148", "user_id": "1001", "channel_id": None},
+    )
+    tracker.handle_dispatch(
+        "PRESENCE_UPDATE",
+        {"guild_id": "496060113010950148", "user": {"id": "1002"}, "status": "offline", "activities": []},
+    )
+    snap2 = tracker.get_widget_snapshot("496060113010950148")
+    assert snap2 is not None
+    assert snap2["presence_count"] == 1
+    assert snap2["channels"][1]["members"] == []

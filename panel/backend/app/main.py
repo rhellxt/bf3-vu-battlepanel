@@ -34,6 +34,7 @@ from .auth import (
 from .collector import ServerCollector
 from .config import Settings, load_settings
 from .db import RankingStore
+from .discord_gateway import DiscordGatewayTracker
 from .event_listener import RconEventListener
 from .maps_catalog import (
     GAMEMODE_LABELS,
@@ -438,6 +439,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     collector.set_last_report_time_provider(lambda: event_listener.last_report_saved_at)
     collector.set_pending_round_provider(lambda: event_listener.has_pending_round_over)
     limiter = LoginRateLimiter()
+    discord_tracker = DiscordGatewayTracker(cfg.discord_bot_token)
     discord_widget_cache: dict[str, Any] = {"server_id": "", "fetched_at": 0.0, "payload": None}
 
     @asynccontextmanager
@@ -445,9 +447,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
         if start_collector:
             collector.start()
             event_listener.start()
+            discord_tracker.start()
         try:
             yield
         finally:
+            discord_tracker.stop()
             event_listener.stop()
             collector.stop()
 
@@ -513,6 +517,11 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
                 "members": [],
                 "error": None,
             }
+
+        # Prefer live Discord Gateway snapshot (full nicknames, real avatars, live voice states) when configured
+        bot_snapshot = discord_tracker.get_widget_snapshot(server_id, invite_url=configured_invite)
+        if bot_snapshot is not None:
+            return bot_snapshot
 
         now_mono = datetime.now(timezone.utc).timestamp()
         if (

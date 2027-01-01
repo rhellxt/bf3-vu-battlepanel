@@ -72,6 +72,7 @@ class Settings:
     rank_flush_interval_seconds: int
     static_dir: str
     ranking_timezone: str = "UTC"
+    discord_bot_token: str = ""
 
 
 def _normalize_locale(raw: str) -> str:
@@ -132,4 +133,5 @@ def load_settings() -> Settings:
             or os.getenv("TZ", "").strip()
             or "UTC"
         ),
+        discord_bot_token=os.getenv("DISCORD_BOT_TOKEN", "").strip(),
     )
