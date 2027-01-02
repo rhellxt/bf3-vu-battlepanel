@@ -30,9 +30,9 @@ On container startup, Pelican runs the startup script which:
    `wine ./vu/client/vu.com -gamepath /bf3 -activate -ea_token "$EA_TOKEN"`
 4. Launches the dedicated headless VU server with `-high60`, `-maxPlayers 32`,
    `-listen 0.0.0.0:25200`, `-mHarmonyPort 7948`, `-RemoteAdminPort 0.0.0.0:47200`, and
-   `-joinhost <domain>`, mirroring stdout/stderr (including Wine page-fault messages) via
-   `set -o pipefail; ... 2>&1 | tee -a ./vu/instance/logs/server-YYYYMMDD-HHMMSS.log` while
-   retaining the 10 most recent boot logs so crash diagnostics survive Pelican restarts.
+   `-joinhost <domain>`, wrapped in `script -a -q -f -e -c '...' ./vu/instance/logs/server-YYYYMMDD-HHMMSS.log`
+   so Wine's `conhost.exe` receives a real PTY, every line (including Wine page-fault traces) is
+   flushed to disk in real time, and the 10 most recent boot logs are retained across Pelican restarts.
 
 ## Web Admin Panel (Planned)
 

@@ -7,8 +7,8 @@ Timeline of changes for `bf3-vu-battlepanel`.
 - **Wine 11.0 Runtime, Persistent Crash Logs & `MP_017 TDM` Re-Test (`docs/deployment.md`, `docs/troubleshooting.md`):**
   Upgraded the BF3 VU Pelican container runtime from `ghcr.io/parkervcp/yolks:wine_10` (`wine-10.0`)
   to `ghcr.io/parkervcp/yolks:wine_11` (`wine-11.0`), added persistent per-boot Wine/VU console
-  logging (`vu/instance/logs/server-*.log`, 10-file rotation with `pipefail`) in the Pelican
-  startup command so crash traces survive auto-restarts, and confirmed that the
+  logging (`vu/instance/logs/server-*.log`, 10-file rotation via PTY `script -a -q -f -e`) in the
+  Pelican startup command so crash traces survive auto-restarts, and confirmed that the
   `MP_017 TeamDeathMatch0` bot-spawn page fault (`00404CE5` reading `0000000C`) still reproduces on
   Wine 11.0 with `VU #21102` and `fun-bots 3.6.0`.
 
