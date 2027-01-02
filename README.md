@@ -11,6 +11,59 @@
 Packaged as a **single Docker container** (FastAPI + SQLite + React/Vite/Tailwind) with zero
 external database dependencies.
 
+<p align="center">
+  <img src="docs/images/dashboard.png" alt="BF3 VU BattlePanel — Tactical HUD Dashboard" width="100%" />
+</p>
+
+## Screenshots
+
+### Live Scoreboard, Kill Feed & In-Game Chat
+
+![Live Scoreboard, Kill Feed and In-Game Chat](docs/images/live-scoreboard.png)
+
+### Monthly Human-Only Ranking & 1v1 Head-to-Head Comparator
+
+<table>
+  <tr>
+    <td><img src="docs/images/monthly-ranking.png" alt="Monthly Ranking and Hall of Fame" /></td>
+    <td><img src="docs/images/player-comparator.png" alt="Head-to-Head 1v1 Player Comparator" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Monthly human-only ranking &amp; Hall of Fame</sub></td>
+    <td align="center"><sub>Head-to-Head 1v1 Player Comparator</sub></td>
+  </tr>
+</table>
+
+### Server Arsenal & Technical Military Datasheets
+
+<table>
+  <tr>
+    <td width="64%"><img src="docs/images/arsenal.png" alt="Server Arsenal Weapon and Vehicle Leaderboard" /></td>
+    <td width="36%"><img src="docs/images/arsenal-detail.png" alt="M1 Abrams Technical Datasheet and Top Specialists" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Global weapon &amp; vehicle leaderboard (Overall / PvP Only)</sub></td>
+    <td align="center"><sub>Technical datasheet modal &amp; Top Specialists</sub></td>
+  </tr>
+</table>
+
+### Automatic Battle Reports & Match Detail
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/images/battle-reports.png" alt="Battle Reports Match History" /></td>
+    <td width="38%"><img src="docs/images/battle-report-detail.png" alt="Battle Report Match Detail Modal" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Automatic round-by-round Battle Reports history</sub></td>
+    <td align="center"><sub>Detailed match breakdown with VU Telemetry+ highlights</sub></td>
+  </tr>
+</table>
+
+### Server Records & All-Time Milestones
+
+![Server Records and All-Time Milestones](docs/images/records.png)
+
 ## Features
 
 - **BF3 Tactical HUD UI (Bilingual `EN` / `PT-BR`):** Responsive dark HUD with an in-header
