@@ -88,6 +88,7 @@ export function PlayerStatsModal({
   const [error, setError] = useState<string | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
   const [showDogtags, setShowDogtags] = useState(false)
+  const [combatMode, setCombatMode] = useState<'all' | 'pvp'>('all')
 
   useEffect(() => {
     if (!playerName) return
@@ -137,7 +138,55 @@ export function PlayerStatsModal({
   const combat = profile?.combat
   const monthly = profile?.monthly
   const weapons = profile?.weapons ?? []
-  const maxWeaponTotal = Math.max(1, ...weapons.map((w) => w.kills + w.bot_kills))
+  const isPvp = combatMode === 'pvp'
+
+  const hasTotals = Boolean(
+    profile?.totals && (profile.totals.kills > 0 || profile.totals.deaths > 0),
+  )
+  const totalKills = combat
+    ? hasTotals
+      ? profile!.totals!.kills
+      : monthly
+        ? monthly.kills
+        : combat.kills + combat.bot_kills
+    : 0
+  const totalDeaths = combat
+    ? hasTotals
+      ? profile!.totals!.deaths
+      : monthly
+        ? monthly.deaths
+        : combat.deaths
+    : 0
+  const totalKd =
+    totalKills > 0 || totalDeaths > 0 ? totalKills / Math.max(1, totalDeaths) : 0
+
+  const visibleWeapons = isPvp
+    ? [...weapons]
+        .filter((w) => w.kills > 0 || (w.shots_hit ?? 0) > 0)
+        .sort(
+          (a, b) =>
+            b.kills - a.kills ||
+            b.headshots - a.headshots ||
+            (b.shots_hit ?? 0) - (a.shots_hit ?? 0) ||
+            a.weapon_name.localeCompare(b.weapon_name),
+        )
+    : weapons
+
+  const maxWeaponTotal = Math.max(
+    1,
+    ...visibleWeapons.map((w) => (isPvp ? w.kills : w.kills + w.bot_kills)),
+  )
+
+  const overallShots = combat?.shots_fired ?? 0
+  const overallHits = isPvp
+    ? (combat?.shots_hit ?? 0)
+    : (combat?.shots_hit ?? 0) + (combat?.bot_shots_hit ?? 0)
+  const overallAccPct =
+    overallShots > 0
+      ? isPvp
+        ? Math.round(Math.min(100, (overallHits / overallShots) * 100) * 10) / 10
+        : (combat?.accuracy_pct ?? 0)
+      : 0
 
   return (
     <div
@@ -208,6 +257,43 @@ export function PlayerStatsModal({
           </div>
         </div>
 
+        {/* Sticky PvP / Overall Mode Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#172a3c] bg-[#081018]/95 px-5 py-2">
+          <span className="font-mono text-[10px] tracking-wider text-slate-400 uppercase">
+            {isPvp
+              ? isPt
+                ? 'Exibindo apenas estatísticas humano × humano (sem bots)'
+                : 'Showing human vs human stats only (no bots)'
+              : isPt
+                ? 'Exibindo estatísticas gerais (PvP + bots)'
+                : 'Showing overall stats (PvP + bots)'}
+          </span>
+          <div className="inline-flex rounded-md border border-[#1f374d] bg-[#09131d] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setCombatMode('all')}
+              className={`rounded px-2.5 py-1 font-display text-[11px] font-bold tracking-wider uppercase transition ${
+                combatMode === 'all'
+                  ? 'bg-cyan-500/20 text-cyan-200'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {isPt ? 'Geral (c/ bots)' : 'Overall (w/ bots)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCombatMode('pvp')}
+              className={`rounded px-2.5 py-1 font-display text-[11px] font-bold tracking-wider uppercase transition ${
+                combatMode === 'pvp'
+                  ? 'bg-[#f26b1d]/25 text-orange-200'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {isPt ? 'Apenas PvP' : 'PvP Only'}
+            </button>
+          </div>
+        </div>
+
         {/* Body */}
         <div className="space-y-4 overflow-y-auto p-5">
           {loading && (
@@ -225,52 +311,81 @@ export function PlayerStatsModal({
           {!loading && profile && combat && (
             <>
               {/* Combat KPI Grid */}
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                 <div
                   className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
-                  title={isPt ? 'Apenas humano × humano (sem bots)' : 'Human vs human only (no bots)'}
+                  title={
+                    isPvp
+                      ? isPt
+                        ? 'Apenas humano × humano (sem bots)'
+                        : 'Human vs human only (no bots)'
+                      : isPt
+                        ? `Inclui bots (${totalKills.toLocaleString(locale)}/${totalDeaths.toLocaleString(locale)})`
+                        : `Includes bots (${totalKills.toLocaleString(locale)}/${totalDeaths.toLocaleString(locale)})`
+                  }
                 >
-                  <div className="text-[10px] font-semibold text-cyan-400/90 uppercase">K/D PvP</div>
-                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-cyan-300">
-                    {combat.kd.toFixed(2)}
+                  <div
+                    className={`text-[10px] font-semibold uppercase ${
+                      isPvp ? 'text-[#f26b1d]/90' : 'text-cyan-400/90'
+                    }`}
+                  >
+                    {isPvp ? 'K/D PvP' : isPt ? 'K/D Total' : 'Total K/D'}
+                  </div>
+                  <div
+                    className={`mt-0.5 font-mono text-lg font-bold tabular-nums ${
+                      isPvp ? 'text-orange-300' : 'text-cyan-300'
+                    }`}
+                  >
+                    {isPvp ? combat.kd.toFixed(2) : totalKd.toFixed(2)}
                   </div>
                 </div>
                 <div
                   className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
                   title={
-                    monthly
+                    !isPvp && combat.bot_kills > 0
                       ? isPt
-                        ? `Inclui bots (${monthly.kills}/${monthly.deaths})`
-                        : `Includes bots (${monthly.kills}/${monthly.deaths})`
-                      : isPt
-                        ? 'Inclui bots'
-                        : 'Includes bots'
+                        ? `${combat.kills.toLocaleString(locale)} PvP + ${combat.bot_kills.toLocaleString(locale)} bots (RCON)`
+                        : `${combat.kills.toLocaleString(locale)} PvP + ${combat.bot_kills.toLocaleString(locale)} bots (RCON)`
+                      : undefined
                   }
                 >
-                  <div className="text-[10px] font-semibold text-sky-400/90 uppercase">
-                    {isPt ? 'K/D Total' : 'Total K/D'}
-                  </div>
-                  <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-sky-300">
-                    {monthly ? (monthly.kills / Math.max(1, monthly.deaths)).toFixed(2) : '—'}
-                  </div>
-                </div>
-                <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
-                    {isPt ? 'Abates PvP' : 'PvP Kills'}
+                    {isPvp
+                      ? isPt
+                        ? 'Abates PvP'
+                        : 'PvP Kills'
+                      : isPt
+                        ? 'Abates Total'
+                        : 'Total Kills'}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-white">
-                    {combat.kills.toLocaleString(locale)}
+                    {(isPvp ? combat.kills : totalKills).toLocaleString(locale)}
                   </div>
                 </div>
                 <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
-                    {isPt ? 'Mortes PvP' : 'PvP Deaths'}
+                    {isPvp
+                      ? isPt
+                        ? 'Mortes PvP'
+                        : 'PvP Deaths'
+                      : isPt
+                        ? 'Mortes Total'
+                        : 'Total Deaths'}
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-300">
-                    {combat.deaths.toLocaleString(locale)}
+                    {(isPvp ? combat.deaths : totalDeaths).toLocaleString(locale)}
                   </div>
                 </div>
-                <div className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5">
+                <div
+                  className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
+                  title={
+                    !isPvp
+                      ? isPt
+                        ? 'Headshots contabilizados em combates PvP'
+                        : 'Headshots tracked from PvP kills'
+                      : undefined
+                  }
+                >
                   <div className="text-[10px] font-semibold text-slate-400 uppercase">
                     Headshots
                   </div>
@@ -565,32 +680,50 @@ export function PlayerStatsModal({
                       {isPt ? 'ARSENAL — ARMAS & VEÍCULOS' : 'ARSENAL — WEAPONS & VEHICLES'}
                     </h3>
                   </div>
-                  {(combat.bot_kills > 0 || (combat.shots_fired ?? 0) > 0) && (
+                  {overallShots > 0 && (
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-                      {(combat.shots_fired ?? 0) > 0 && (
-                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
-                          {isPt ? 'Precisão Geral' : 'Overall Accuracy'}:{' '}
-                          <strong className="text-emerald-200">{combat.accuracy_pct ?? 0}%</strong>{' '}
-                          ({((combat.shots_hit ?? 0) + (combat.bot_shots_hit ?? 0)).toLocaleString(locale)}/
-                          {(combat.shots_fired ?? 0).toLocaleString(locale)})
-                        </span>
-                      )}
-                      {combat.bot_kills > 0 && (
-                        <span>
-                          {isPt
-                            ? `+${combat.bot_kills} abates em bots (separados)`
-                            : `+${combat.bot_kills} bot kills (tracked separately)`}
-                        </span>
-                      )}
+                      <span
+                        className={`rounded border px-2 py-0.5 ${
+                          isPvp
+                            ? 'border-[#f26b1d]/35 bg-[#f26b1d]/10 text-orange-200'
+                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                        }`}
+                        title={
+                          isPvp
+                            ? isPt
+                              ? 'Acertos em jogadores humanos sobre o total de disparos registrados'
+                              : 'Hits on human players divided by total recorded shots fired'
+                            : isPt
+                              ? 'Acertos totais (PvP + bots) sobre o total de disparos registrados'
+                              : 'Total hits (PvP + bots) divided by total recorded shots fired'
+                        }
+                      >
+                        {isPvp
+                          ? isPt
+                            ? 'Precisão PvP'
+                            : 'PvP Accuracy'
+                          : isPt
+                            ? 'Precisão Geral'
+                            : 'Overall Accuracy'}
+                        :{' '}
+                        <strong className={isPvp ? 'text-orange-100' : 'text-emerald-200'}>
+                          {overallAccPct}%
+                        </strong>{' '}
+                        ({overallHits.toLocaleString(locale)}/{overallShots.toLocaleString(locale)})
+                      </span>
                     </div>
                   )}
                 </div>
 
-                {weapons.length === 0 ? (
+                {visibleWeapons.length === 0 ? (
                   <p className="py-6 text-center text-xs text-slate-500">
-                    {isPt
-                      ? 'Nenhum abate registrado pelo listener RCON ainda. Assim que o jogador fizer abates, as armas e headshots aparecerão aqui.'
-                      : 'No kills recorded by the RCON event stream yet. Weapon and headshot stats will populate automatically as matches are played.'}
+                    {isPvp && weapons.length > 0
+                      ? isPt
+                        ? 'Nenhum abate ou acerto PvP registrado com armas ainda. Alterne para "Geral (c/ bots)" acima para ver o histórico com bots.'
+                        : 'No PvP weapon kills or hits recorded yet. Switch to "Overall (w/ bots)" above to view bot stats.'
+                      : isPt
+                        ? 'Nenhum abate registrado pelo listener RCON ainda. Assim que o jogador fizer abates, as armas e headshots aparecerão aqui.'
+                        : 'No kills recorded by the RCON event stream yet. Weapon and headshot stats will populate automatically as matches are played.'}
                   </p>
                 ) : (
                   <div className="mt-3 overflow-x-auto">
@@ -602,17 +735,27 @@ export function PlayerStatsModal({
                           <th className="px-2 py-1.5 text-right">{isPt ? 'ABATES' : 'KILLS'}</th>
                           <th className="px-2 py-1.5 text-right">HS</th>
                           <th className="px-2 py-1.5 text-right">HS %</th>
-                          <th className="px-2 py-1.5 text-right">BOTS</th>
                           <th className="px-2 py-1.5 text-right">{isPt ? 'TIROS' : 'SHOTS'}</th>
                           <th className="px-2 py-1.5 text-right">{isPt ? 'ACERTOS' : 'HITS'}</th>
                           <th className="py-1.5 pl-2 text-right">{isPt ? 'PRECISÃO' : 'ACC %'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#142535]/70">
-                        {weapons.map((w) => {
+                        {visibleWeapons.map((w) => {
+                          const displayKills = isPvp ? w.kills : w.kills + w.bot_kills
+                          const shots = w.shots_fired ?? 0
+                          const pvpHits = w.shots_hit ?? 0
+                          const botHits = w.bot_shots_hit ?? 0
+                          const displayHits = isPvp ? pvpHits : pvpHits + botHits
+                          const displayAcc =
+                            shots > 0
+                              ? isPvp
+                                ? Math.round(Math.min(100, (pvpHits / shots) * 100) * 10) / 10
+                                : (w.accuracy_pct ?? 0)
+                              : null
                           const barPct = Math.max(
                             4,
-                            Math.round(((w.kills + w.bot_kills) / maxWeaponTotal) * 100),
+                            Math.round((displayKills / maxWeaponTotal) * 100),
                           )
                           const imgUrl = getWeaponImageUrl(w.weapon_id, w.weapon_name)
                           return (
@@ -673,43 +816,43 @@ export function PlayerStatsModal({
                                   {w.category}
                                 </span>
                               </td>
-                              <td className="px-2 py-2 text-right font-mono font-bold text-white">
-                                {w.kills}
+                              <td
+                                className="px-2 py-2 text-right font-mono font-bold tabular-nums text-white"
+                                title={
+                                  !isPvp && w.bot_kills > 0
+                                    ? `${w.kills} PvP + ${w.bot_kills} bots`
+                                    : undefined
+                                }
+                              >
+                                {displayKills.toLocaleString(locale)}
                               </td>
-                              <td className="px-2 py-2 text-right font-mono text-[#f26b1d]">
+                              <td className="px-2 py-2 text-right font-mono tabular-nums text-[#f26b1d]">
                                 {w.headshots}
                               </td>
-                              <td className="px-2 py-2 text-right font-mono text-cyan-300">
+                              <td className="px-2 py-2 text-right font-mono tabular-nums text-cyan-300">
                                 {w.headshot_pct}%
                               </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-500">
-                                {w.bot_kills}
+                              <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-300">
+                                {shots > 0 ? shots.toLocaleString(locale) : '—'}
                               </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {(w.shots_fired ?? 0) > 0
-                                  ? (w.shots_fired ?? 0).toLocaleString(locale)
-                                  : '—'}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono">
-                                {(w.shots_fired ?? 0) > 0 ||
-                                (w.shots_hit ?? 0) > 0 ||
-                                (w.bot_shots_hit ?? 0) > 0 ? (
-                                  <div className="leading-tight">
-                                    <div className="text-white">
-                                      {(w.shots_hit ?? 0).toLocaleString(locale)}
-                                    </div>
-                                    {(w.bot_shots_hit ?? 0) > 0 && (
-                                      <div className="text-[10px] text-slate-400">
-                                        +{(w.bot_shots_hit ?? 0).toLocaleString(locale)} bots
-                                      </div>
-                                    )}
-                                  </div>
+                              <td
+                                className="px-2 py-2 text-right font-mono tabular-nums text-white"
+                                title={
+                                  !isPvp && botHits > 0
+                                    ? `${pvpHits.toLocaleString(locale)} PvP + ${botHits.toLocaleString(locale)} bots`
+                                    : undefined
+                                }
+                              >
+                                {shots > 0 || displayHits > 0 ? (
+                                  displayHits.toLocaleString(locale)
                                 ) : (
                                   <span className="text-slate-600">—</span>
                                 )}
                               </td>
-                              <td className="py-2 pl-2 text-right font-mono font-semibold text-emerald-300">
-                                {(w.shots_fired ?? 0) > 0 ? `${w.accuracy_pct ?? 0}%` : (
+                              <td className="py-2 pl-2 text-right font-mono font-semibold tabular-nums text-emerald-300">
+                                {displayAcc !== null ? (
+                                  `${displayAcc}%`
+                                ) : (
                                   <span className="font-normal text-slate-600">—</span>
                                 )}
                               </td>
