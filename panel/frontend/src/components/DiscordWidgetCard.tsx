@@ -60,6 +60,7 @@ export function DiscordWidgetCard({
 
   const inviteUrl = (data?.invite_url || fallbackInviteUrl || '').trim()
   const channels = data?.channels ?? []
+  const voiceOnlineCount = channels.reduce((sum, ch) => sum + ch.members.length, 0)
   const firstChannelId = channels[0]?.id ?? ''
   const fallbackAppLink = firstChannelId
     ? `discord://discord.com/channels/${serverId}/${firstChannelId}`
@@ -79,9 +80,24 @@ export function DiscordWidgetCard({
           </div>
 
           {data?.online && (
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-              {data.presence_count} online
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                voiceOnlineCount > 0
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                  : 'border-slate-700/80 bg-slate-800/50 text-slate-400'
+              }`}
+              title={
+                pt
+                  ? 'Usuários conectados nas salas de voz'
+                  : 'Users currently in voice channels'
+              }
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  voiceOnlineCount > 0 ? 'animate-pulse bg-emerald-400' : 'bg-slate-500'
+                }`}
+              />
+              {voiceOnlineCount} online
             </span>
           )}
         </div>

@@ -243,21 +243,9 @@ export function Header({
             })}
           </div>
 
-          {(meta?.community_links?.discord_url ||
-            meta?.community_links?.whatsapp_url ||
+          {(meta?.community_links?.whatsapp_url ||
             meta?.community_links?.website_url) && (
             <div className="flex shrink-0 items-center gap-1.5 py-1.5">
-              {meta?.community_links?.discord_url && (
-                <a
-                  href={meta.community_links.discord_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-indigo-300 transition hover:bg-indigo-500/25"
-                >
-                  DISCORD
-                  <ExternalLink className="h-2.5 w-2.5" />
-                </a>
-              )}
               {meta?.community_links?.whatsapp_url && (
                 <a
                   href={meta.community_links.whatsapp_url}
