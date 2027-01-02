@@ -267,7 +267,7 @@ export function AdminAutoMessagesManager({
             onChange={(e) => setMessagesText(e.target.value)}
             placeholder={
               pt
-                ? 'Bem-vindo ao Sorocaba Gamers 60Hz! Veja ranking mensal e Battle Reports no BattlePanel.\nJogue pelo objetivo (PTFO) e respeite todos os jogadores.\nNo fim do round, vote no próximo mapa na tela de votação!'
+                ? 'Bem-vindo ao nosso servidor BF3 VU 60Hz! Veja ranking mensal e Battle Reports no BattlePanel.\nJogue pelo objetivo (PTFO) e respeite todos os jogadores.\nNo fim do round, vote no próximo mapa na tela de votação!'
                 : 'Welcome! Check live rankings and Battle Reports on BattlePanel.\nPlay the objective (PTFO) and respect all players.\nVote for the next map at the end of the round!'
             }
             className="w-full rounded border border-slate-700 bg-slate-900/80 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-[#f26b1d] focus:outline-none"

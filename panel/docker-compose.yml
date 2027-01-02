@@ -1,5 +1,6 @@
 services:
   bf3-panel:
+    image: ghcr.io/rhellxt/bf3-vu-battlepanel:latest
     build:
       context: .
       dockerfile: Dockerfile

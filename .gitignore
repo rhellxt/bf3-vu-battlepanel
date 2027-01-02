@@ -2,6 +2,7 @@
 context.md
 backups/
 private/
+docker-compose.override.yml
 
 # Secrets, tokens, keys and BF3/VU license files
 .env

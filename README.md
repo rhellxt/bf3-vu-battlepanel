@@ -121,6 +121,8 @@ See the step-by-step setup guide in **[Optional VU Mods Integration](docs/mods-i
 
 ## Quick Start (Docker Compose)
 
+### Option A — Interactive Setup + Pre-Built GHCR Image (Recommended)
+
 1. Clone the repository and enter `panel/`:
 
    ```bash
@@ -128,26 +130,28 @@ See the step-by-step setup guide in **[Optional VU Mods Integration](docs/mods-i
    cd bf3-vu-battlepanel/panel
    ```
 
-2. Copy `.env.example` to `.env` and fill in your RCON and branding settings:
+2. Run the interactive setup script (generates `.env` with `chmod 600`, creates a secure
+   `SESSION_SECRET`, configures optional Pelican Panel integration + `Startup.txt` mount, pulls
+   `ghcr.io/rhellxt/bf3-vu-battlepanel:latest`, and starts the container):
 
    ```bash
-   cp .env.example .env
-   chmod 600 .env
+   ./setup.sh
    ```
 
-   Generate a strong `SESSION_SECRET`:
+### Option B — Manual Docker Compose
+
+1. Copy `.env.example` to `.env`, set permissions (`chmod 600 .env`), and fill in your RCON,
+   admin credentials, and a generated `SESSION_SECRET` (`openssl rand -hex 32`).
+
+2. Pull the pre-built image and start (or build from source with `--build`):
 
    ```bash
-   openssl rand -hex 32
+   docker compose pull && docker compose up -d
+   # Or build locally:
+   # docker compose up --build -d
    ```
 
-3. Build and start the container:
-
-   ```bash
-   docker compose up --build -d
-   ```
-
-4. Open the panel at `http://<your-server-ip>:8098`.
+3. Open the panel at `http://<your-server-ip>:8098`.
 
 ### Using with Pelican Panel / Wings & Nginx Proxy Manager
 

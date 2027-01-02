@@ -4,6 +4,16 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+*(No unreleased changes yet.)*
+
+## v0.9.0 — Pre-Release (2027-01-01)
+
+- **Pre-Release Docker Packaging & Setup (`release.yml`, `panel/setup.sh`, `panel/docker-compose.yml`, `README.md`):**
+  Added GitHub Actions CI + automated GHCR Docker image publishing
+  (`ghcr.io/rhellxt/bf3-vu-battlepanel:0.9.0` / `:latest`) on `v*` tags, an interactive
+  `panel/setup.sh` helper (with automatic `SESSION_SECRET` generation and optional Pelican Panel
+  `Startup.txt` mount detection), and removed the temporary development/reset notice banner from
+  public builds.
 - **Documentation Screenshots (`README.md`, `docs/images/`):** Added 9 sanitized, whitelabel
   `BF3 VU BattlePanel` screenshots to `docs/images/` (Dashboard, Live Scoreboard + Kill Feed &
   Chat, Monthly Ranking + 1v1 Comparator, Server Arsenal + Technical Datasheet, Battle Reports +
@@ -35,11 +45,6 @@ Timeline of changes for `bf3-vu-battlepanel`.
   redundant `DISCORD` link pill from the top navigation bar (now served by the Dashboard Discord
   card) and updated the Discord widget card's online pill to count only users actively connected in
   voice channels.
-- **Pre-Launch Development & Reset Notice Banner (`App.tsx`):** Added a bilingual (`PT-BR` / `EN`)
-  full-width announcement banner on the main Dashboard (below the Admin quick controls) notifying
-  players that the server and BattlePanel are in development, with a live second-by-second
-  countdown to the scheduled full ranking/statistics reset on `2027-01-15 21:00 BRT`
-  (`2027-01-16 00:00 UTC`).
 - **Player Dossier PvP / Overall Toggle (`PlayerStatsModal.tsx`):** Added a sticky
   **Geral (c/ bots) / Apenas PvP** (`Overall (w/ bots) / PvP Only`) mode toggle at the top of the
   Combat Dossier controlling the entire modal — switching KPI cards (`K/D`, `Kills`, `Deaths`),

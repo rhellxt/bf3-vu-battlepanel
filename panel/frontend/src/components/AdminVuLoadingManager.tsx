@@ -385,7 +385,7 @@ export function AdminVuLoadingManager({
               onChange={(e) => setServerDescription(e.target.value)}
               placeholder={
                 pt
-                  ? 'Ex.: Servidor Hardcore 60Hz · Comunidade Sorocaba Gamers · Sem base rape'
+                  ? 'Ex.: Servidor Hardcore 60Hz · Comunidade BF3 VU · Sem base rape'
                   : 'e.g. Hardcore 60Hz Dedicated Server · Fair play'
               }
               className="w-full rounded border border-slate-700 bg-slate-900/80 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-[#f26b1d] focus:outline-none"
