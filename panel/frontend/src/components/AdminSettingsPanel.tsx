@@ -193,6 +193,9 @@ export function AdminSettingsPanel({
   const [bannerDraftSizeKb, setBannerDraftSizeKb] = useState<number>(0)
   const [bannerCacheBust, setBannerCacheBust] = useState<number>(() => Date.now())
   const [bannerBusy, setBannerBusy] = useState(false)
+  const [watchdogEnabled, setWatchdogEnabled] = useState(true)
+  const [watchdogSeconds, setWatchdogSeconds] = useState(180)
+  const [watchdogBusy, setWatchdogBusy] = useState(false)
 
   // Live vars editable fields
   const [soldierHealth, setSoldierHealth] = useState('100')
@@ -227,6 +230,8 @@ export function AdminSettingsPanel({
       setDiscordServerId(data.panel.discord_server_id ?? '')
       setWhatsappUrl(data.panel.whatsapp_url ?? '')
       setWebsiteUrl(data.panel.website_url ?? '')
+      setWatchdogEnabled(data.watchdog?.enabled ?? true)
+      setWatchdogSeconds(data.watchdog?.threshold_seconds ?? 180)
       setSoldierHealth(data.vars['vars.soldierHealth'] ?? '100')
       setBulletDamage(data.vars['vars.bulletDamage'] ?? '100')
       setTicketPct(data.vars['vars.gameModeCounter'] ?? '100')
@@ -1564,6 +1569,94 @@ export function AdminSettingsPanel({
                     ? 'Via RCON admin.shutDown (Wings reinicia automaticamente)'
                     : 'Via RCON admin.shutDown (auto-restarted by Wings/Docker)'}
               </p>
+
+              {cfg?.pelican_restart_configured && (
+                <div className="mt-3 rounded-md border border-[#1d3245] bg-[#09131d]/90 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-[11px] font-bold tracking-wider text-cyan-300 uppercase">
+                      {isPt ? 'Watchdog Auto-Restart' : 'Auto-Restart Watchdog'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={watchdogBusy}
+                      onClick={async () => {
+                        const next = !watchdogEnabled
+                        setWatchdogBusy(true)
+                        try {
+                          await api.updatePanelSettings({
+                            auto_restart_watchdog_enabled: next,
+                            auto_restart_watchdog_seconds: watchdogSeconds,
+                          })
+                          setWatchdogEnabled(next)
+                          await loadSettings()
+                          onNotify(
+                            'ok',
+                            next
+                              ? isPt
+                                ? 'Watchdog de auto-restart ativado.'
+                                : 'Auto-restart watchdog enabled.'
+                              : isPt
+                                ? 'Watchdog de auto-restart desativado.'
+                                : 'Auto-restart watchdog disabled.',
+                          )
+                        } catch (err) {
+                          onNotify('err', err instanceof Error ? err.message : t.errCommand)
+                        } finally {
+                          setWatchdogBusy(false)
+                        }
+                      }}
+                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        watchdogEnabled
+                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          : 'border-slate-600 bg-slate-800/70 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {watchdogEnabled ? (isPt ? 'ATIVO' : 'ON') : isPt ? 'INATIVO' : 'OFF'}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
+                    {isPt
+                      ? 'Se o RCON ficar sem resposta continuamente (ex.: freeze do Wine), reinicia o servidor automaticamente via Pelican (máx. 3/hora).'
+                      : 'If RCON stays unreachable continuously (e.g., Wine freeze), automatically restarts the server via Pelican (max 3/hour).'}
+                  </p>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {isPt ? 'Tempo offline:' : 'Offline threshold:'}
+                    </span>
+                    <select
+                      disabled={watchdogBusy}
+                      value={watchdogSeconds}
+                      onChange={async (e) => {
+                        const secs = Number(e.target.value)
+                        setWatchdogSeconds(secs)
+                        setWatchdogBusy(true)
+                        try {
+                          await api.updatePanelSettings({
+                            auto_restart_watchdog_enabled: watchdogEnabled,
+                            auto_restart_watchdog_seconds: secs,
+                          })
+                          await loadSettings()
+                          onNotify(
+                            'ok',
+                            isPt
+                              ? `Watchdog ajustado para ${Math.round(secs / 60)} min.`
+                              : `Watchdog threshold set to ${Math.round(secs / 60)} min.`,
+                          )
+                        } catch (err) {
+                          onNotify('err', err instanceof Error ? err.message : t.errCommand)
+                        } finally {
+                          setWatchdogBusy(false)
+                        }
+                      }}
+                      className="rounded border border-[#243d54] bg-[#0a131c] px-2 py-0.5 font-mono text-[11px] text-slate-200 focus:border-cyan-400 focus:outline-none"
+                    >
+                      <option value={120}>2 min</option>
+                      <option value={180}>3 min</option>
+                      <option value={300}>5 min</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

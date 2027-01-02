@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
 import logging
 import threading
 import time
 from typing import Any, Callable
+import urllib.error
+import urllib.request
 
 from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemetry
 from .config import Settings
@@ -72,6 +75,11 @@ class ServerCollector:
         self._auto_msg_index: int = 0
         self._prev_human_count: int | None = None
         self._last_idle_restart_monotonic: float = 0.0
+        self._offline_since_monotonic: float | None = None
+        self._last_watchdog_restart_monotonic: float = 0.0
+        self._watchdog_restarts_window: list[float] = []
+        self._watchdog_last_trigger_iso: str | None = None
+        self._watchdog_loop_warned: bool = False
 
     def set_last_report_time_provider(self, provider: Callable[[], float]) -> None:
         self._last_report_time_provider = provider
@@ -158,12 +166,16 @@ class ServerCollector:
                     time.sleep(0.25)
 
         if last_exc is not None or raw is None:
+            now_mono = time.monotonic()
             self._consecutive_poll_failures += 1
+            if self._offline_since_monotonic is None:
+                self._offline_since_monotonic = now_mono
             logger.warning(
                 "RCON poll failed (consecutive=%d): %s",
                 self._consecutive_poll_failures,
                 last_exc,
             )
+            self._maybe_trigger_watchdog_restart(now_mono, str(last_exc))
             with self._lock:
                 # Keep the last online snapshot across a single transient failure to avoid UI flicker
                 if self._snapshot.get("online") and self._consecutive_poll_failures < 2:
@@ -173,8 +185,104 @@ class ServerCollector:
                 return snap
 
         self._consecutive_poll_failures = 0
+        self._offline_since_monotonic = None
+        self._watchdog_loop_warned = False
         rcon_ms = round((time.perf_counter() - t0) * 1000)
         return self.process_raw_snapshot(raw, rcon_ms=rcon_ms)
+
+    def get_watchdog_status(self) -> dict[str, Any]:
+        overrides = self._store.get_panel_settings()
+        raw_enabled = overrides.get("auto_restart_watchdog_enabled")
+        enabled = True if raw_enabled is None else bool(raw_enabled)
+        try:
+            threshold = int(overrides.get("auto_restart_watchdog_seconds") or 180)
+        except (TypeError, ValueError):
+            threshold = 180
+        threshold = max(60, min(900, threshold))
+        now = time.monotonic()
+        recent_count = sum(1 for ts in self._watchdog_restarts_window if (now - ts) < 3600.0)
+        return {
+            "enabled": enabled,
+            "threshold_seconds": threshold,
+            "pelican_configured": bool(
+                self._settings.pelican_url
+                and self._settings.pelican_api_key
+                and self._settings.pelican_server_id
+            ),
+            "restarts_last_hour": recent_count,
+            "max_restarts_per_hour": 3,
+            "last_triggered_at": self._watchdog_last_trigger_iso,
+        }
+
+    def _maybe_trigger_watchdog_restart(self, now: float, last_error: str) -> None:
+        if not (
+            self._settings.pelican_url
+            and self._settings.pelican_api_key
+            and self._settings.pelican_server_id
+        ):
+            return
+        if self._offline_since_monotonic is None:
+            return
+        overrides = self._store.get_panel_settings()
+        raw_enabled = overrides.get("auto_restart_watchdog_enabled")
+        enabled = True if raw_enabled is None else bool(raw_enabled)
+        if not enabled:
+            return
+        try:
+            threshold = int(overrides.get("auto_restart_watchdog_seconds") or 180)
+        except (TypeError, ValueError):
+            threshold = 180
+        threshold = max(60, min(900, threshold))
+
+        offline_for = now - self._offline_since_monotonic
+        if offline_for < threshold:
+            return
+        if (
+            self._last_watchdog_restart_monotonic > 0.0
+            and (now - self._last_watchdog_restart_monotonic) < 300.0
+        ):
+            return
+
+        self._watchdog_restarts_window = [
+            ts for ts in self._watchdog_restarts_window if (now - ts) < 3600.0
+        ]
+        if len(self._watchdog_restarts_window) >= 3:
+            if not self._watchdog_loop_warned:
+                logger.error(
+                    "Auto-restart watchdog paused: reached 3 restarts in the last hour (check EA_TOKEN or BF3 logs)"
+                )
+                self._watchdog_loop_warned = True
+            return
+
+        url = f"{self._settings.pelican_url}/api/client/servers/{self._settings.pelican_server_id}/power"
+        payload = json.dumps({"signal": "restart"}).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {self._settings.pelican_api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8.0):
+                pass
+        except (urllib.error.URLError, OSError) as exc:
+            logger.error("Auto-restart watchdog Pelican request failed: %s", exc)
+            self._last_watchdog_restart_monotonic = now
+            return
+
+        self._last_watchdog_restart_monotonic = now
+        self._watchdog_restarts_window.append(now)
+        self._watchdog_last_trigger_iso = datetime.now(timezone.utc).isoformat()
+        detail = f"RCON unreachable for {int(offline_for)}s ({last_error[:120]}); triggered Pelican restart"
+        logger.warning("Auto-restart watchdog triggered: %s", detail)
+        try:
+            self._store.log_admin_action("watchdog", "server.auto_restart", detail)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("Failed to log watchdog audit action: %s", exc)
 
     def process_raw_snapshot(self, raw: dict[str, Any], rcon_ms: int = 0) -> dict[str, Any]:
         now = time.monotonic()

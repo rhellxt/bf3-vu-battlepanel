@@ -4,6 +4,30 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Pelican Auto-Restart Watchdog (`collector.py`, `main.py`, `types.ts`, `api.ts`,
+  `AdminSettingsPanel.tsx`):** Added an automatic RCON watchdog (enabled by default when Pelican
+  API credentials are configured, toggleable with a 2/3/5 min threshold in Admin Settings) that
+  triggers a Pelican server restart if RCON stays continuously unreachable (e.g., Wine/VU
+  `-crashserver` hang), with a 5-minute cooldown, 3-restarts/hour anti-loop guard, and audit
+  logging (`watchdog` / `server.auto_restart`).
+- **Footer Separator & Live Site Viewers Counter (`main.py`, `api.ts`, `types.ts`, `i18n.ts`, `App.tsx`):**
+  Replaced `·` separators with `|` in the default footer text and added a live active website
+  viewers indicator below the footer line, tracked in-memory via `X-Viewer-Id` heartbeats on
+  `/api/status` (20s sliding window).
+- **Discord Header & Voice Counter (`Header.tsx`, `DiscordWidgetCard.tsx`):** Removed the
+  redundant `DISCORD` link pill from the top navigation bar (now served by the Dashboard Discord
+  card) and updated the Discord widget card's online pill to count only users actively connected in
+  voice channels.
+- **Pre-Launch Development & Reset Notice Banner (`App.tsx`):** Added a bilingual (`PT-BR` / `EN`)
+  full-width announcement banner on the main Dashboard (below the Admin quick controls) notifying
+  players that the server and BattlePanel are in development, with a live second-by-second
+  countdown to the scheduled full ranking/statistics reset on `2027-01-15 21:00 BRT`
+  (`2027-01-16 00:00 UTC`).
+- **Player Dossier PvP / Overall Toggle (`PlayerStatsModal.tsx`):** Added a sticky
+  **Geral (c/ bots) / Apenas PvP** (`Overall (w/ bots) / PvP Only`) mode toggle at the top of the
+  Combat Dossier controlling the entire modal — switching KPI cards (`K/D`, `Kills`, `Deaths`),
+  overall accuracy badge, and the Arsenal weapon table (removing the separate `BOTS` column and
+  stacked `+X bots` hit lines so each cell shows a single clean value for the active mode).
 - **Player Enlistment Date (`db.py`, `event_listener.py`, `types.ts`, `PlayerStatsModal.tsx`):**
   Added `player_first_seen` tracking (recorded on `player.onJoin` / `player.onAuthenticated`,
   polling samples, and kill events, with automatic idempotent backfill from existing stats,

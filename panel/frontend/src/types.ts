@@ -73,6 +73,7 @@ export interface ServerStatus {
   updated_at: string
   rcon_latency_ms?: number
   display_ping_ms?: number | null
+  active_viewers?: number
   meta: ServerMeta
   server: ServerInfo | null
   current_map_index: number
@@ -173,6 +174,14 @@ export interface AdminSettingsResponse {
   }
   startup_sync_enabled: boolean
   pelican_restart_configured: boolean
+  watchdog?: {
+    enabled: boolean
+    threshold_seconds: number
+    pelican_configured: boolean
+    restarts_last_hour: number
+    max_restarts_per_hour: number
+    last_triggered_at: string | null
+  }
   live_error: string | null
   vars: Record<string, string>
   vu: {

@@ -12,6 +12,8 @@ import os
 import re
 import secrets
 import shlex
+import threading
+import time
 from typing import Any, Literal
 import urllib.error
 from urllib.parse import unquote
@@ -307,6 +309,8 @@ class PanelSettingsRequest(BaseModel):
     discord_server_id: str | None = Field(default=None, max_length=32)
     whatsapp_url: str | None = Field(default=None, max_length=300)
     website_url: str | None = Field(default=None, max_length=300)
+    auto_restart_watchdog_enabled: bool | None = None
+    auto_restart_watchdog_seconds: int | None = Field(default=None, ge=60, le=900)
     sync_server_name: bool = False
 
 
@@ -441,6 +445,28 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     limiter = LoginRateLimiter()
     discord_tracker = DiscordGatewayTracker(cfg.discord_bot_token)
     discord_widget_cache: dict[str, Any] = {"server_id": "", "fetched_at": 0.0, "payload": None}
+
+    active_viewers: dict[str, float] = {}
+    active_viewers_lock = threading.Lock()
+    viewer_id_re = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+    def _track_active_viewer(request: Request) -> int:
+        raw_vid = (request.headers.get("x-viewer-id") or "").strip()
+        if raw_vid and viewer_id_re.match(raw_vid):
+            key = f"v:{raw_vid}"
+        else:
+            xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+            host = xff or (request.client.host if request.client else "unknown")
+            key = f"ip:{host[:64]}"
+        now = time.monotonic()
+        cutoff = now - 20.0
+        with active_viewers_lock:
+            expired = [k for k, ts in active_viewers.items() if ts < cutoff]
+            for k in expired:
+                del active_viewers[k]
+            if key in active_viewers or len(active_viewers) < 5000:
+                active_viewers[key] = now
+            return len(active_viewers)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -661,9 +687,14 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     @app.get("/api/status")
     def get_status(request: Request) -> dict[str, Any]:
         snap = collector.get_snapshot()
+        viewers = _track_active_viewer(request)
         if _current_session(request) is None and isinstance(snap.get("meta"), dict):
-            return {**snap, "meta": {**snap["meta"], "join_address": "", "fps": None}}
-        return snap
+            return {
+                **snap,
+                "active_viewers": viewers,
+                "meta": {**snap["meta"], "join_address": "", "fps": None},
+            }
+        return {**snap, "active_viewers": viewers}
 
     @app.get("/api/rankings")
     def get_rankings(month: str | None = None, limit: int = 20) -> dict[str, Any]:
@@ -1235,6 +1266,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             "pelican_restart_configured": bool(
                 cfg.pelican_url and cfg.pelican_api_key and cfg.pelican_server_id
             ),
+            "watchdog": collector.get_watchdog_status(),
             "live_error": live_error,
             "vars": live_data["vars"],
             "vu": live_data["vu"],
@@ -1407,6 +1439,12 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
             updates["discord_server_id"] = sid or None
             discord_widget_cache["fetched_at"] = 0.0
             discord_widget_cache["payload"] = None
+        if body.auto_restart_watchdog_enabled is not None:
+            updates["auto_restart_watchdog_enabled"] = bool(body.auto_restart_watchdog_enabled)
+        if body.auto_restart_watchdog_seconds is not None:
+            updates["auto_restart_watchdog_seconds"] = max(
+                60, min(900, int(body.auto_restart_watchdog_seconds))
+            )
 
         saved = store.set_panel_settings(updates)
         synced_rcon = False

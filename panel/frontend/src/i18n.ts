@@ -302,7 +302,7 @@ const EN: Messages = {
   adminAuditEmpty: 'No administrative actions recorded yet.',
 
   footerDefault: (title, tickrate) =>
-    `${title} · Venice Unleashed ${tickrate} Dedicated Server · Live stats via Frostbite RCON`,
+    `${title} | Venice Unleashed | ${tickrate} | Dedicated Server | Live stats via Frostbite RCON`,
 }
 
 const PT_BR: Messages = {
@@ -460,7 +460,7 @@ const PT_BR: Messages = {
   adminAuditEmpty: 'Nenhuma ação administrativa registrada ainda.',
 
   footerDefault: (title, tickrate) =>
-    `${title} · Venice Unleashed ${tickrate} Dedicated Server · Estatísticas ao vivo via Frostbite RCON`,
+    `${title} | Venice Unleashed | ${tickrate} | Dedicated Server | Estatísticas ao vivo via Frostbite RCON`,
 }
 
 export const LOCALE_STORAGE_KEY = 'bf3panel.locale'

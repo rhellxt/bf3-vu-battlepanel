@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { CalendarClock, Eye, Megaphone } from 'lucide-react'
 import { api } from './api'
 import { ActivityChartCard } from './components/ActivityChartCard'
 import { AdminBar } from './components/AdminBar'
@@ -24,6 +25,25 @@ import { getMessages, LOCALE_STORAGE_KEY, normalizeLocale, type Locale } from '.
 import { buildPath, navigateToPath, parseLocation } from './router'
 import type { ActiveTab, AuditEntry, AuthState, RankingsResponse, ServerStatus } from './types'
 
+// Scheduled full ranking/stats reset: 2027-01-15 21:00 BRT (2027-01-16 00:00 UTC)
+const RESET_TARGET_MS = Date.parse('2027-01-16T00:00:00Z')
+
+function formatResetCountdown(remainingMs: number) {
+  const totalSec = Math.max(0, Math.floor(remainingMs / 1000))
+  const days = Math.floor(totalSec / 86400)
+  const hours = Math.floor((totalSec % 86400) / 3600)
+  const minutes = Math.floor((totalSec % 3600) / 60)
+  const seconds = totalSec % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    days,
+    hours: pad(hours),
+    minutes: pad(minutes),
+    seconds: pad(seconds),
+    done: totalSec <= 0,
+  }
+}
+
 export default function App() {
   const initialRoute = parseLocation(window.location.pathname, window.location.search)
   const [status, setStatus] = useState<ServerStatus | null>(null)
@@ -33,6 +53,9 @@ export default function App() {
     initialRoute.rankingMonth,
   )
   const [countdown, setCountdown] = useState(300)
+  const [resetRemainingMs, setResetRemainingMs] = useState(() =>
+    Math.max(0, RESET_TARGET_MS - Date.now()),
+  )
   const [auth, setAuth] = useState<AuthState>({ authenticated: false, username: null, role: null })
   const [authChecked, setAuthChecked] = useState(false)
   const [audit, setAudit] = useState<AuditEntry[]>([])
@@ -249,6 +272,7 @@ export default function App() {
     const rankTimer = window.setInterval(() => void refreshRankings(), 30000)
     const tickTimer = window.setInterval(() => {
       setCountdown((c) => (c > 0 ? c - 1 : 0))
+      setResetRemainingMs(Math.max(0, RESET_TARGET_MS - Date.now()))
     }, 1000)
 
     return () => {
@@ -365,6 +389,89 @@ export default function App() {
             onRestartRound={() => runAdmin(() => api.restartRound(), t.toastRoundRestarted)}
             onNextRound={() => runAdmin(() => api.nextRound(), t.toastNextRound)}
           />
+        )}
+
+        {activeTab === 'dashboard' && (
+          <div className="hud-card rounded-lg border border-[#f26b1d]/65 border-l-4 border-l-[#f26b1d] bg-gradient-to-r from-[#f26b1d]/22 via-amber-950/35 to-cyan-950/30 px-4 py-3.5 shadow-[0_0_24px_rgba(242,107,29,0.16)]">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#f26b1d]/50 bg-[#f26b1d]/20 text-amber-300 shadow-[0_0_12px_rgba(242,107,29,0.25)]">
+                <Megaphone className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="hud-title text-sm font-extrabold tracking-wider text-amber-300 uppercase">
+                  {locale === 'pt-BR'
+                    ? 'AVISO · SERVIDOR & BATTLEPANEL EM DESENVOLVIMENTO'
+                    : 'NOTICE · SERVER & BATTLEPANEL IN DEVELOPMENT'}
+                </div>
+                <div className="mt-1 space-y-0.5 text-sm leading-relaxed text-slate-100">
+                  {locale === 'pt-BR' ? (
+                    <>
+                      <p>O servidor e o BattlePanel ainda estão em fase de ajustes e melhorias.</p>
+                      <p>
+                        Para que todos comecem a disputa em igualdade de condições, faremos um{' '}
+                        <strong className="font-bold text-amber-200">
+                          reset completo do ranking e das estatísticas
+                        </strong>{' '}
+                        com previsão para{' '}
+                        <strong className="font-bold text-cyan-300">
+                          15/01/2027 às 21h00 (BRT)
+                        </strong>
+                        .
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        The server and BattlePanel are still undergoing adjustments and
+                        improvements.
+                      </p>
+                      <p>
+                        So everyone can start competing on equal footing, a{' '}
+                        <strong className="font-bold text-amber-200">
+                          full ranking and statistics reset
+                        </strong>{' '}
+                        is scheduled for{' '}
+                        <strong className="font-bold text-cyan-300">
+                          Jan 15, 2027 at 21:00 BRT
+                        </strong>
+                        .
+                      </p>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="shrink-0 self-start sm:self-center">
+              {(() => {
+                const cd = formatResetCountdown(resetRemainingMs)
+                return cd.done ? (
+                  <div className="inline-flex items-center gap-2.5 rounded-md border border-cyan-400/50 bg-cyan-950/50 px-4 py-2.5 font-mono text-sm font-bold text-cyan-200 uppercase">
+                    <CalendarClock className="h-5 w-5 shrink-0 text-cyan-300" />
+                    <span>{locale === 'pt-BR' ? 'Reset em andamento' : 'Reset in progress'}</span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-3 rounded-md border border-[#f26b1d]/75 bg-[#081018]/95 px-4 py-2.5 shadow-[0_0_18px_rgba(242,107,29,0.28)]">
+                    <CalendarClock className="h-5 w-5 shrink-0 text-[#f26b1d]" />
+                    <div className="flex flex-col leading-none">
+                      <span className="font-mono text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                        {locale === 'pt-BR' ? 'Reset em' : 'Reset in'}
+                      </span>
+                      <div className="mt-1 flex items-baseline gap-1.5 font-mono tabular-nums">
+                        <span className="text-xl font-black text-amber-300">
+                          {cd.days}d
+                        </span>
+                        <span className="text-xl font-black text-white">
+                          {cd.hours}h:{cd.minutes}m:{cd.seconds}s
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
+          </div>
+          </div>
         )}
 
         <SectionReveal key={activeTab}>
@@ -569,8 +676,23 @@ export default function App() {
         </SectionReveal>
       </main>
 
-      <footer className="border-t border-[#152738] bg-[#081018]/90 py-3 text-center text-[11px] text-slate-400">
-        {footerLine}
+      <footer className="border-t border-[#152738] bg-[#081018]/90 px-4 py-3 text-center text-[11px] text-slate-400">
+        <div>{footerLine}</div>
+        {typeof status?.active_viewers === 'number' && status.active_viewers > 0 && (
+          <div className="mt-1 inline-flex items-center gap-1.5 font-mono text-[10px] text-slate-500">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70" />
+            <Eye className="h-3 w-3 text-slate-500" />
+            <span>
+              {locale === 'pt-BR'
+                ? status.active_viewers === 1
+                  ? '1 usuário visualizando o site agora'
+                  : `${status.active_viewers} usuários visualizando o site agora`
+                : status.active_viewers === 1
+                  ? '1 user viewing the site right now'
+                  : `${status.active_viewers} users viewing the site right now`}
+            </span>
+          </div>
+        )}
       </footer>
 
       <LoginModal

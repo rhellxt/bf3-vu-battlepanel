@@ -23,6 +23,33 @@ import type {
   UserRole,
 } from './types'
 
+const VIEWER_ID_KEY = 'bf3panel.viewer_id'
+let cachedViewerId: string | null = null
+
+function getViewerId(): string {
+  if (cachedViewerId) return cachedViewerId
+  try {
+    const existing = window.localStorage.getItem(VIEWER_ID_KEY)
+    if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) {
+      cachedViewerId = existing
+      return existing
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`
+  cachedViewerId = generated
+  try {
+    window.localStorage.setItem(VIEWER_ID_KEY, generated)
+  } catch {
+    // ignore storage errors
+  }
+  return generated
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: 'include',
@@ -46,7 +73,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getStatus: () => request<ServerStatus>('/api/status'),
+  getStatus: () =>
+    request<ServerStatus>('/api/status', {
+      headers: { 'X-Viewer-Id': getViewerId() },
+    }),
   getDiscordWidget: () => request<DiscordWidgetResponse>('/api/discord-widget'),
   getRankings: (limit = 20, month?: string) => {
     const params = new URLSearchParams({ limit: String(limit) })
@@ -232,6 +262,8 @@ export const api = {
     discord_server_id?: string
     whatsapp_url?: string
     website_url?: string
+    auto_restart_watchdog_enabled?: boolean
+    auto_restart_watchdog_seconds?: number
     sync_server_name?: boolean
   }) =>
     request<{
