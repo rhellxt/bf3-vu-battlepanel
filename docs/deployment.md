@@ -5,7 +5,7 @@ web admin panel will be deployed and exposed safely.
 
 ## BF3 VU server (Pelican Panel + Wings)
 
-- **Runtime image:** `ghcr.io/parkervcp/yolks:wine_10`
+- **Runtime image:** `ghcr.io/parkervcp/yolks:wine_11` (`wine-11.0`)
 - **Wine environment:** `WINEARCH=win64`, `WINEDLLOVERRIDES=mscoree,mshtml=`
 - **Mounts:**
   - Base BF3 game files mounted read-only at `/bf3`.

@@ -23,7 +23,8 @@ Checked on: **2026-12-27**
 ### `MP_017 TeamDeathMatch0` (Noshahr Canals TDM) crashes `bf3.exe` (`00404CE5`) with `fun-bots`
 
 - **Status:** Open upstream engine/Wine/VU compatibility issue (verified on **2027-01-01** with
-  `VU #21102` / `VeniceEXT v1.16.0`, `Wine 10.0`, and `fun-bots 3.6.0`).
+  `Wine 10.0` and re-verified on **2027-01-02** with **`Wine 11.0`** /
+  `ghcr.io/parkervcp/yolks:wine_11`, alongside `VU #21102` / `VeniceEXT v1.16.0` and `fun-bots 3.6.0`).
 - **Behavior:** Spawning AI bots on `MP_017 TeamDeathMatch0` triggers a deterministic native
   `wine: Unhandled page fault on read access to 0000000C at address 00404CE5` (even with only
   `gameAdmin`, `BetterIngameAdmin`, and `fun-bots` loaded, and both with `UseGameSpawn=true` and
@@ -33,7 +34,7 @@ Checked on: **2026-12-27**
   **Auto-Restart Watchdog** automatically recovers the server via Pelican if any Wine/VU hang
   leaves RCON unreachable.
 - **Follow-up:** Periodically check for newer **Venice Unleashed** (`> #21102` / `VeniceEXT > 1.16.0`),
-  **`fun-bots`** (`> 3.6.0`), or **Pelican Wine** (`> wine-10.0`) releases and re-test
+  **`fun-bots`** (`> 3.6.0`), or **Pelican Wine** (`> wine-11.0`) releases and re-test
   `MP_017 TeamDeathMatch0` with bots once updates land.
 
 ### `EA_TOKEN` expiration causes `EACoreServer` / page fault crash
