@@ -78,6 +78,22 @@ Core goals:
 When fixing a reported issue or changing server configs/panel behavior, test against the running
 environment (or local dev stack) and confirm it works before committing.
 
+### Token efficiency
+
+Keep context lean so every turn stays fast and cheap:
+
+1. **Locate before reading:** run `grep -n` first and read only the needed `StartLine`/`EndLine`
+   slice (~50–120 lines) instead of full large files (`main.py`, `db.py`, `AdminSettingsPanel.tsx`,
+   `PlayerStatsModal.tsx`, `types.ts`).
+2. **Quiet, bounded command output:** prefer `pytest -q`, `npx tsc --noEmit` (zero output on
+   success), `rsync -a` (not `-av`), `docker compose build --quiet`, and `docker logs --tail 30`
+   (or `| grep ... | tail -n 30`). Never dump unbounded logs or full build traces into context.
+3. **Batch small UI tweaks:** group related edits into a single build/deploy cycle rather than
+   rebuilding Docker for each micro-adjustment; skip redundant local `vite build` immediately
+   before a Docker build that already runs `tsc -b && vite build`.
+4. **Reset context on topic switches:** when a session grows long (especially after screenshots or
+   log debugging) and switches to an unrelated task, recommend `/compact` or a new conversation.
+
 ### Commits and documentation
 
 1. Run checks in proportion to the change.

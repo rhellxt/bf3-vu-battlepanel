@@ -41,3 +41,25 @@ npm run build    # TypeScript check + production bundle into dist/
   [docs/release-notes.md](release-notes.md).
 - **Secrets hygiene:** always check `git status` and `git diff` before committing to confirm no
   tokens, passwords, `.key`, `.dlf`, or private IP addresses are included.
+
+## Token-efficient AI workflow
+
+To minimize context growth during iterative development and live debugging:
+
+- **Quiet checks:** use `cd panel/backend && .venv/bin/python -m pytest -q` and
+  `cd panel/frontend && npx tsc --noEmit` for fast, low-output validation before a Docker build.
+- **Quiet deploys:** use `rsync -a` and `docker compose build --quiet` so container rebuilds emit a
+  few lines instead of full multi-stage build logs.
+- **Targeted file reads:** large files (`panel/backend/app/main.py`, `panel/backend/app/db.py`,
+  `panel/frontend/src/components/AdminSettingsPanel.tsx`) should be searched with `grep -n` first
+  and read in small line ranges.
+- **Key component map (skip broad scans):**
+  - Header & nav tabs: `panel/frontend/src/components/Header.tsx`
+  - Dashboard layout, notice banner & footer: `panel/frontend/src/App.tsx`
+  - Player Combat Dossier modal: `panel/frontend/src/components/PlayerStatsModal.tsx`
+  - Discord community widget: `panel/frontend/src/components/DiscordWidgetCard.tsx`
+  - Admin settings, Pelican restart & watchdog UI: `panel/frontend/src/components/AdminSettingsPanel.tsx`
+  - RCON polling, auto-restart watchdog & ranking loop: `panel/backend/app/collector.py`
+  - FastAPI endpoints & live viewer tracking: `panel/backend/app/main.py`
+- **Session hygiene:** run `/compact` or start a new conversation when switching from UI work to
+  infrastructure/crash debugging (especially after sending screenshots).
