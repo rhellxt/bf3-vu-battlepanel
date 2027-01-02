@@ -188,6 +188,22 @@ export function PlayerStatsModal({
         : (combat?.accuracy_pct ?? 0)
       : 0
 
+  const displayHeadshots = combat
+    ? isPvp
+      ? combat.headshots
+      : combat.headshots + (combat.bot_headshots ?? 0)
+    : 0
+  const displayHeadshotPct = combat
+    ? isPvp
+      ? combat.headshot_pct
+      : (combat.overall_headshot_pct ?? combat.headshot_pct)
+    : 0
+  const displayBestStreak = combat
+    ? isPvp
+      ? combat.best_killstreak
+      : (combat.overall_best_killstreak ?? combat.best_killstreak)
+    : 0
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
@@ -379,10 +395,8 @@ export function PlayerStatsModal({
                 <div
                   className="rounded-md border border-[#1d3245] bg-[#0a131c]/90 p-2.5"
                   title={
-                    !isPvp
-                      ? isPt
-                        ? 'Headshots contabilizados em combates PvP'
-                        : 'Headshots tracked from PvP kills'
+                    !isPvp && (combat.bot_headshots ?? 0) > 0
+                      ? `${combat.headshots} PvP + ${combat.bot_headshots ?? 0} bots`
                       : undefined
                   }
                 >
@@ -390,9 +404,9 @@ export function PlayerStatsModal({
                     Headshots
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-[#f26b1d]">
-                    {combat.headshots}{' '}
+                    {displayHeadshots}{' '}
                     <span className="text-xs font-normal text-slate-400">
-                      ({combat.headshot_pct}%)
+                      ({displayHeadshotPct}%)
                     </span>
                   </div>
                 </div>
@@ -402,7 +416,7 @@ export function PlayerStatsModal({
                     Streak
                   </div>
                   <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-amber-300">
-                    {combat.best_killstreak}
+                    {displayBestStreak}
                   </div>
                 </div>
                 <button
@@ -743,6 +757,14 @@ export function PlayerStatsModal({
                       <tbody className="divide-y divide-[#142535]/70">
                         {visibleWeapons.map((w) => {
                           const displayKills = isPvp ? w.kills : w.kills + w.bot_kills
+                          const botHs = w.bot_headshots ?? 0
+                          const displayHs = isPvp ? w.headshots : w.headshots + botHs
+                          const displayHsPct = isPvp
+                            ? w.headshot_pct
+                            : (w.overall_headshot_pct ??
+                              (displayKills > 0
+                                ? Math.round((displayHs / displayKills) * 1000) / 10
+                                : 0))
                           const shots = w.shots_fired ?? 0
                           const pvpHits = w.shots_hit ?? 0
                           const botHits = w.bot_shots_hit ?? 0
@@ -826,11 +848,18 @@ export function PlayerStatsModal({
                               >
                                 {displayKills.toLocaleString(locale)}
                               </td>
-                              <td className="px-2 py-2 text-right font-mono tabular-nums text-[#f26b1d]">
-                                {w.headshots}
+                              <td
+                                className="px-2 py-2 text-right font-mono tabular-nums text-[#f26b1d]"
+                                title={
+                                  !isPvp && botHs > 0
+                                    ? `${w.headshots} PvP + ${botHs} bots`
+                                    : undefined
+                                }
+                              >
+                                {displayHs}
                               </td>
                               <td className="px-2 py-2 text-right font-mono tabular-nums text-cyan-300">
-                                {w.headshot_pct}%
+                                {displayHsPct}%
                               </td>
                               <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-300">
                                 {shots > 0 ? shots.toLocaleString(locale) : '—'}

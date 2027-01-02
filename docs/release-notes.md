@@ -4,6 +4,23 @@ Timeline of changes for `bf3-vu-battlepanel`.
 
 ## _Unreleased_
 
+- **Documentation Screenshots (`README.md`, `docs/images/`):** Added 9 sanitized, whitelabel
+  `BF3 VU BattlePanel` screenshots to `docs/images/` (Dashboard, Live Scoreboard + Kill Feed &
+  Chat, Monthly Ranking + 1v1 Comparator, Server Arsenal + Technical Datasheet, Battle Reports +
+  Match Detail, and Server Records) and embedded a full `Screenshots` showcase in `README.md`.
+- **Overall vs. PvP Headshots & Killstreak (`db.py`, `event_listener.py`, `types.ts`,
+  `PlayerStatsModal.tsx`):** Added `bot_headshots` (in `player_combat_profile` and
+  `player_weapon_stats`) and `overall_best_killstreak` (in `player_combat_profile` with live
+  overall streak tracking in `RconEventListener`), so toggling **Geral (c/ bots) / Apenas PvP** in
+  the Combat Dossier now switches Headshots, HS % (both KPI card and per-weapon Arsenal rows), and
+  Best Streak accurately instead of showing PvP-only values in overall mode.
+- **Live & Disconnected-Player Vehicle Telemetry Sync (`battle_reports.py`, `event_listener.py`,
+  `collector.py`, `main.py`):** Added incremental mid-round `bp.roundStats current` synchronization
+  (every 30s during active rounds and immediately on human `player.onLeave`) plus round-end
+  reconciliation of disconnected human players present in `bp.roundStats`, preventing vehicle kills
+  from remaining stuck as generic `Environment / Vehicle` (`Death`) when rounds end early, players
+  leave mid-match, or stats are viewed mid-round (with high-water-mark delta tracking to prevent
+  double counting).
 - **Pelican Auto-Restart Watchdog (`collector.py`, `main.py`, `types.ts`, `api.ts`,
   `AdminSettingsPanel.tsx`):** Added an automatic RCON watchdog (enabled by default when Pelican
   API credentials are configured, toggleable with a 2/3/5 min threshold in Admin Settings) that

@@ -51,8 +51,190 @@ def fetch_vu_round_telemetry(
     normalized: dict[str, dict[str, Any]] = {}
     for name, stats in raw_players.items():
         if isinstance(name, str) and isinstance(stats, dict):
-            normalized[name.strip().lower()] = stats
+            clean_name = name.strip()
+            if not clean_name:
+                continue
+            entry = dict(stats)
+            entry.setdefault("name", clean_name)
+            normalized[clean_name.lower()] = entry
     return normalized
+
+
+def _is_bot_name(name: str, bot_prefixes: tuple[str, ...] | list[str]) -> bool:
+    lower = name.strip().lower()
+    if not lower:
+        return True
+    return any(lower.startswith(prefix) for prefix in bot_prefixes)
+
+
+def _extract_normalized_vehicles(raw_vehicles: Any) -> dict[str, dict[str, Any]]:
+    """Normalize a player's `vehicles` map from `bp.roundStats`."""
+    if not isinstance(raw_vehicles, dict) or not raw_vehicles:
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    for raw_v_code, raw_v_stat in raw_vehicles.items():
+        if not isinstance(raw_v_code, str) or not raw_v_code.strip():
+            continue
+        if isinstance(raw_v_stat, dict):
+            vk = max(0, int(raw_v_stat.get("kills", 0) or 0))
+            vhs = max(0, int(raw_v_stat.get("headshots", 0) or 0))
+            vpvp = max(0, int(raw_v_stat.get("pvp_kills", 0) or 0))
+            vpvp_hs = max(0, int(raw_v_stat.get("pvp_headshots", 0) or 0))
+            vbot = max(0, int(raw_v_stat.get("bot_kills", 0) or 0))
+        elif isinstance(raw_v_stat, (int, float)):
+            vk = max(0, int(raw_v_stat))
+            vhs = 0
+            vpvp = 0
+            vpvp_hs = 0
+            vbot = vk
+        else:
+            continue
+        if vk <= 0:
+            continue
+        vid, vname, vcat = normalize_weapon(raw_v_code)
+        if vcat == "Other":
+            vcat = "Vehicle"
+        bucket = result.setdefault(
+            vid,
+            {
+                "weapon_id": vid,
+                "weapon_name": vname,
+                "category": vcat,
+                "kills": 0,
+                "headshots": 0,
+                "pvp_kills": 0,
+                "pvp_headshots": 0,
+                "bot_kills": 0,
+            },
+        )
+        bucket["kills"] += vk
+        bucket["headshots"] += vhs
+        bucket["pvp_kills"] += vpvp
+        bucket["pvp_headshots"] += vpvp_hs
+        bucket["bot_kills"] += vbot
+    return result
+
+
+def _extract_normalized_accuracy(raw_accuracy: Any) -> dict[str, dict[str, int]]:
+    """Normalize a player's `weapon_accuracy` map from `bp.roundStats`."""
+    if not isinstance(raw_accuracy, dict) or not raw_accuracy:
+        return {}
+    result: dict[str, dict[str, int]] = {}
+    for raw_w_code, raw_acc in raw_accuracy.items():
+        if not isinstance(raw_w_code, str) or not raw_w_code.strip() or not isinstance(raw_acc, dict):
+            continue
+        shots = max(0, int(raw_acc.get("shots", 0) or 0))
+        pvp_hits = max(0, int(raw_acc.get("pvp_hits", 0) or 0))
+        bot_hits = max(0, int(raw_acc.get("bot_hits", 0) or 0))
+        if shots == 0 and pvp_hits == 0 and bot_hits == 0:
+            continue
+        wid, _, _ = normalize_weapon(raw_w_code)
+        acc_bucket = result.setdefault(
+            wid,
+            {"shots": 0, "pvp_hits": 0, "bot_hits": 0},
+        )
+        acc_bucket["shots"] += shots
+        acc_bucket["pvp_hits"] += pvp_hits
+        acc_bucket["bot_hits"] += bot_hits
+    return result
+
+
+def compute_vu_telemetry_deltas(
+    vu_telemetry: dict[str, dict[str, Any]],
+    synced_vehicles: dict[str, dict[str, dict[str, int]]],
+    synced_accuracy: dict[str, dict[str, dict[str, int]]],
+    bot_prefixes: tuple[str, ...] | list[str] = (),
+) -> tuple[
+    list[tuple[str, dict[str, dict[str, int]]]],
+    list[tuple[str, dict[str, dict[str, int]]]],
+]:
+    """Compute incremental vehicle-kill and weapon-accuracy deltas from live `bp.roundStats`.
+
+    Mutates `synced_vehicles` and `synced_accuracy` in-place to record the cumulative
+    high-water marks already persisted for the current round, preventing duplicate counts
+    when subsequent live syncs or the round-over report run.
+    """
+    vehicle_deltas: list[tuple[str, dict[str, dict[str, int]]]] = []
+    accuracy_deltas: list[tuple[str, dict[str, dict[str, int]]]] = []
+
+    for p_key, vt in vu_telemetry.items():
+        if not isinstance(vt, dict):
+            continue
+        player_name = str(vt.get("name") or p_key).strip()
+        if _is_bot_name(player_name, bot_prefixes):
+            continue
+        norm_key = player_name.lower()
+
+        norm_vehicles = _extract_normalized_vehicles(vt.get("vehicles"))
+        if norm_vehicles:
+            prev_v_map = synced_vehicles.setdefault(norm_key, {})
+            player_v_delta: dict[str, dict[str, int]] = {}
+            for vid, cur in norm_vehicles.items():
+                prev = prev_v_map.get(vid) or {}
+                prev_pvp = int(prev.get("pvp_kills", 0))
+                prev_pvp_hs = int(prev.get("pvp_headshots", 0))
+                prev_bot = int(prev.get("bot_kills", 0))
+                cur_pvp = int(cur["pvp_kills"])
+                cur_pvp_hs = int(cur["pvp_headshots"])
+                cur_bot = int(cur["bot_kills"])
+                # Detect silent round reset when currentRound counters dropped below baseline
+                if cur_pvp < prev_pvp or cur_bot < prev_bot:
+                    prev_pvp = 0
+                    prev_pvp_hs = 0
+                    prev_bot = 0
+                d_pvp = max(0, cur_pvp - prev_pvp)
+                d_pvp_hs = max(0, cur_pvp_hs - prev_pvp_hs)
+                d_bot = max(0, cur_bot - prev_bot)
+                if d_pvp > 0 or d_bot > 0:
+                    player_v_delta[vid] = {
+                        "kills": d_pvp + d_bot,
+                        "pvp_kills": d_pvp,
+                        "pvp_headshots": d_pvp_hs,
+                        "bot_kills": d_bot,
+                    }
+                prev_v_map[vid] = {
+                    "kills": cur_pvp + cur_bot,
+                    "pvp_kills": cur_pvp,
+                    "pvp_headshots": cur_pvp_hs,
+                    "bot_kills": cur_bot,
+                }
+            if player_v_delta:
+                vehicle_deltas.append((player_name, player_v_delta))
+
+        norm_acc = _extract_normalized_accuracy(vt.get("weapon_accuracy"))
+        if norm_acc:
+            prev_acc_map = synced_accuracy.setdefault(norm_key, {})
+            player_acc_delta: dict[str, dict[str, int]] = {}
+            for wid, cur in norm_acc.items():
+                prev = prev_acc_map.get(wid) or {}
+                prev_shots = int(prev.get("shots", 0))
+                prev_pvp_hits = int(prev.get("pvp_hits", 0))
+                prev_bot_hits = int(prev.get("bot_hits", 0))
+                cur_shots = int(cur["shots"])
+                cur_pvp_hits = int(cur["pvp_hits"])
+                cur_bot_hits = int(cur["bot_hits"])
+                if cur_shots < prev_shots or cur_pvp_hits < prev_pvp_hits or cur_bot_hits < prev_bot_hits:
+                    prev_shots = 0
+                    prev_pvp_hits = 0
+                    prev_bot_hits = 0
+                d_shots = max(0, cur_shots - prev_shots)
+                d_pvp_hits = max(0, cur_pvp_hits - prev_pvp_hits)
+                d_bot_hits = max(0, cur_bot_hits - prev_bot_hits)
+                if d_shots > 0 or d_pvp_hits > 0 or d_bot_hits > 0:
+                    player_acc_delta[wid] = {
+                        "shots": d_shots,
+                        "pvp_hits": d_pvp_hits,
+                        "bot_hits": d_bot_hits,
+                    }
+                prev_acc_map[wid] = {
+                    "shots": cur_shots,
+                    "pvp_hits": cur_pvp_hits,
+                    "bot_hits": cur_bot_hits,
+                }
+            if player_acc_delta:
+                accuracy_deltas.append((player_name, player_acc_delta))
+
+    return vehicle_deltas, accuracy_deltas
 
 
 def build_and_save_battle_report(
@@ -71,6 +253,9 @@ def build_and_save_battle_report(
     round_rivalries: list[dict[str, Any]] | None = None,
     vu_telemetry: dict[str, dict[str, Any]] | None = None,
     dedupe_window_seconds: int = 90,
+    bot_prefixes: tuple[str, ...] | list[str] = (),
+    already_synced_vehicles: dict[str, dict[str, dict[str, int]]] | None = None,
+    already_synced_accuracy: dict[str, dict[str, dict[str, int]]] | None = None,
 ) -> int | None:
     """Assemble and persist a Battle Report.
 
@@ -94,67 +279,38 @@ def build_and_save_battle_report(
     round_vehicle_totals: dict[str, dict[str, Any]] = {}
     per_player_vehicles: list[tuple[str, dict[str, dict[str, int]]]] = []
     per_player_weapon_accuracy: list[tuple[str, dict[str, dict[str, int]]]] = []
+    seen_human_keys: set[str] = set()
 
     for p in human_players:
         name = str(p.get("name") or "").strip()
         if not name:
             continue
         key = name.lower()
+        seen_human_keys.add(key)
         ks = kill_stats.get(key) or {}
         vt = vu_map.get(key) or {}
 
-        raw_vehicles = vt.get("vehicles")
-        raw_accuracy = vt.get("weapon_accuracy")
-        if isinstance(raw_accuracy, dict) and raw_accuracy:
-            player_acc_map: dict[str, dict[str, int]] = {}
-            for raw_w_code, raw_acc in raw_accuracy.items():
-                if not isinstance(raw_w_code, str) or not raw_w_code.strip() or not isinstance(raw_acc, dict):
-                    continue
-                shots = max(0, int(raw_acc.get("shots", 0) or 0))
-                pvp_hits = max(0, int(raw_acc.get("pvp_hits", 0) or 0))
-                bot_hits = max(0, int(raw_acc.get("bot_hits", 0) or 0))
-                if shots == 0 and pvp_hits == 0 and bot_hits == 0:
-                    continue
-                wid, _, _ = normalize_weapon(raw_w_code)
-                acc_bucket = player_acc_map.setdefault(
-                    wid,
-                    {"shots": 0, "pvp_hits": 0, "bot_hits": 0},
-                )
-                acc_bucket["shots"] += shots
-                acc_bucket["pvp_hits"] += pvp_hits
-                acc_bucket["bot_hits"] += bot_hits
-            if player_acc_map:
-                per_player_weapon_accuracy.append((name, player_acc_map))
+        player_acc_map = _extract_normalized_accuracy(vt.get("weapon_accuracy"))
+        if player_acc_map:
+            per_player_weapon_accuracy.append((name, player_acc_map))
+
         player_vehicle_kills = 0
         player_top_vehicle_name = ""
         player_top_vehicle_kills = 0
         player_pvp_vehicle_kills = 0
         player_pvp_top_vehicle_name = ""
         player_pvp_top_vehicle_kills = 0
-        if isinstance(raw_vehicles, dict) and raw_vehicles:
+        norm_vehicles = _extract_normalized_vehicles(vt.get("vehicles"))
+        if norm_vehicles:
             player_v_map: dict[str, dict[str, int]] = {}
-            for raw_v_code, raw_v_stat in raw_vehicles.items():
-                if not isinstance(raw_v_code, str) or not raw_v_code.strip():
-                    continue
-                if isinstance(raw_v_stat, dict):
-                    vk = max(0, int(raw_v_stat.get("kills", 0) or 0))
-                    vhs = max(0, int(raw_v_stat.get("headshots", 0) or 0))
-                    vpvp = max(0, int(raw_v_stat.get("pvp_kills", 0) or 0))
-                    vpvp_hs = max(0, int(raw_v_stat.get("pvp_headshots", 0) or 0))
-                    vbot = max(0, int(raw_v_stat.get("bot_kills", 0) or 0))
-                elif isinstance(raw_v_stat, (int, float)):
-                    vk = max(0, int(raw_v_stat))
-                    vhs = 0
-                    vpvp = 0
-                    vpvp_hs = 0
-                    vbot = vk
-                else:
-                    continue
-                if vk <= 0:
-                    continue
-                vid, vname, vcat = normalize_weapon(raw_v_code)
-                if vcat == "Other":
-                    vcat = "Vehicle"
+            for vid, vinfo in norm_vehicles.items():
+                vk = int(vinfo["kills"])
+                vhs = int(vinfo["headshots"])
+                vpvp = int(vinfo["pvp_kills"])
+                vpvp_hs = int(vinfo["pvp_headshots"])
+                vbot = int(vinfo["bot_kills"])
+                vname = str(vinfo["weapon_name"])
+                vcat = str(vinfo["category"])
                 player_vehicle_kills += vk
                 if vk > player_top_vehicle_kills:
                     player_top_vehicle_kills = vk
@@ -177,14 +333,12 @@ def build_and_save_battle_report(
                 bucket["kills"] += vk
                 bucket["headshots"] += vhs
 
-                p_bucket = player_v_map.setdefault(
-                    vid,
-                    {"kills": 0, "pvp_kills": 0, "pvp_headshots": 0, "bot_kills": 0},
-                )
-                p_bucket["kills"] += vk
-                p_bucket["pvp_kills"] += vpvp
-                p_bucket["pvp_headshots"] += vpvp_hs
-                p_bucket["bot_kills"] += vbot
+                player_v_map[vid] = {
+                    "kills": vk,
+                    "pvp_kills": vpvp,
+                    "pvp_headshots": vpvp_hs,
+                    "bot_kills": vbot,
+                }
             if player_v_map:
                 per_player_vehicles.append((name, player_v_map))
 
@@ -288,6 +442,43 @@ def build_and_save_battle_report(
 
     if not enriched:
         return None
+
+    # Include vehicle kills & accuracy from human players who disconnected before round end
+    for v_key, vt in vu_map.items():
+        if v_key in seen_human_keys or not isinstance(vt, dict):
+            continue
+        disc_name = str(vt.get("name") or v_key).strip()
+        if _is_bot_name(disc_name, bot_prefixes):
+            continue
+        disc_acc = _extract_normalized_accuracy(vt.get("weapon_accuracy"))
+        if disc_acc:
+            per_player_weapon_accuracy.append((disc_name, disc_acc))
+        disc_vehicles = _extract_normalized_vehicles(vt.get("vehicles"))
+        if disc_vehicles:
+            disc_v_map: dict[str, dict[str, int]] = {}
+            for vid, vinfo in disc_vehicles.items():
+                vk = int(vinfo["kills"])
+                vhs = int(vinfo["headshots"])
+                bucket = round_vehicle_totals.setdefault(
+                    vid,
+                    {
+                        "weapon_id": vid,
+                        "weapon_name": str(vinfo["weapon_name"]),
+                        "category": str(vinfo["category"]),
+                        "kills": 0,
+                        "headshots": 0,
+                    },
+                )
+                bucket["kills"] += vk
+                bucket["headshots"] += vhs
+                disc_v_map[vid] = {
+                    "kills": vk,
+                    "pvp_kills": int(vinfo["pvp_kills"]),
+                    "pvp_headshots": int(vinfo["pvp_headshots"]),
+                    "bot_kills": int(vinfo["bot_kills"]),
+                }
+            if disc_v_map:
+                per_player_vehicles.append((disc_name, disc_v_map))
 
     has_human_activity = any(
         p["score"] > 0 or p["kills"] > 0 or p["deaths"] > 0 or p["revives"] > 0
@@ -590,11 +781,50 @@ def build_and_save_battle_report(
         "top_weapons": top_weapons,
     }
 
-    # Also reconcile per-player vehicle kills and weapon accuracy in persistent player_weapon_stats (Player Dossier)
+    # Reconcile per-player vehicle kills and weapon accuracy in persistent player_weapon_stats (Player Dossier)
+    # Subtract any deltas already persisted during live mid-round syncs to prevent double counting.
+    synced_v = already_synced_vehicles or {}
     for player_name, v_map in per_player_vehicles:
-        store.reconcile_player_vehicle_kills(player_name, v_map)
+        p_synced = synced_v.get(player_name.lower()) or {}
+        if not p_synced:
+            store.reconcile_player_vehicle_kills(player_name, v_map)
+            continue
+        rem_v_map: dict[str, dict[str, int]] = {}
+        for vid, stat in v_map.items():
+            prev = p_synced.get(vid) or {}
+            d_pvp = max(0, int(stat.get("pvp_kills", 0)) - int(prev.get("pvp_kills", 0)))
+            d_pvp_hs = max(0, int(stat.get("pvp_headshots", 0)) - int(prev.get("pvp_headshots", 0)))
+            d_bot = max(0, int(stat.get("bot_kills", 0)) - int(prev.get("bot_kills", 0)))
+            if d_pvp > 0 or d_bot > 0:
+                rem_v_map[vid] = {
+                    "kills": d_pvp + d_bot,
+                    "pvp_kills": d_pvp,
+                    "pvp_headshots": d_pvp_hs,
+                    "bot_kills": d_bot,
+                }
+        if rem_v_map:
+            store.reconcile_player_vehicle_kills(player_name, rem_v_map)
+
+    synced_acc = already_synced_accuracy or {}
     for player_name, acc_map in per_player_weapon_accuracy:
-        store.add_player_weapon_accuracy(player_name, acc_map)
+        p_synced = synced_acc.get(player_name.lower()) or {}
+        if not p_synced:
+            store.add_player_weapon_accuracy(player_name, acc_map)
+            continue
+        rem_acc_map: dict[str, dict[str, int]] = {}
+        for wid, stat in acc_map.items():
+            prev = p_synced.get(wid) or {}
+            d_shots = max(0, int(stat.get("shots", 0)) - int(prev.get("shots", 0)))
+            d_pvp_hits = max(0, int(stat.get("pvp_hits", 0)) - int(prev.get("pvp_hits", 0)))
+            d_bot_hits = max(0, int(stat.get("bot_hits", 0)) - int(prev.get("bot_hits", 0)))
+            if d_shots > 0 or d_pvp_hits > 0 or d_bot_hits > 0:
+                rem_acc_map[wid] = {
+                    "shots": d_shots,
+                    "pvp_hits": d_pvp_hits,
+                    "bot_hits": d_bot_hits,
+                }
+        if rem_acc_map:
+            store.add_player_weapon_accuracy(player_name, rem_acc_map)
 
     telemetry_source = "rcon+vu_mod" if has_vu_mod else "rcon"
     return store.save_battle_report(

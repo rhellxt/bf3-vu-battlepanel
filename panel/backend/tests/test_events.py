@@ -276,3 +276,40 @@ def test_player_first_seen_join_backfill_and_reset(tmp_path):
     assert store.get_player_profile("FelipeKashimir")["first_seen"] is None
 
 
+def test_bot_headshots_and_overall_killstreak_tracking(tmp_path):
+    db_file = tmp_path / "bot_hs_streak.db"
+    store = RankingStore(str(db_file))
+    settings = _make_settings(db_file)
+    listener = RconEventListener(settings, store)
+
+    # 1 PvP headshot + 3 bot kills (2 of them headshots) without dying -> overall streak 4, PvP streak 1
+    listener.handle_event_words(["player.onKill", "KojotBF3", "AmigoRU", "AEK971", "true"])
+    listener.handle_event_words(["player.onKill", "KojotBF3", "BOT_1", "AEK971", "true"])
+    listener.handle_event_words(["player.onKill", "KojotBF3", "BOT_2", "AEK971", "true"])
+    listener.handle_event_words(["player.onKill", "KojotBF3", "BOT_3", "AEK971", "false"])
+
+    # Dying to a bot resets both overall and PvP streaks
+    listener.handle_event_words(["player.onKill", "BOT_4", "KojotBF3", "M16A4", "false"])
+    listener.handle_event_words(["player.onKill", "KojotBF3", "BOT_5", "AEK971", "false"])
+
+    prof = store.get_player_profile("KojotBF3")
+    c = prof["combat"]
+    assert c["kills"] == 1
+    assert c["bot_kills"] == 4
+    assert c["headshots"] == 1
+    assert c["headshot_pct"] == 100.0
+    assert c["bot_headshots"] == 2
+    assert c["overall_headshot_pct"] == 60.0  # (1 + 2) / (1 + 4)
+    assert c["best_killstreak"] == 1
+    assert c["overall_best_killstreak"] == 4
+
+    w = {item["weapon_id"]: item for item in prof["weapons"]}["AEK971"]
+    assert w["kills"] == 1
+    assert w["bot_kills"] == 4
+    assert w["headshots"] == 1
+    assert w["headshot_pct"] == 100.0
+    assert w["bot_headshots"] == 2
+    assert w["overall_headshot_pct"] == 60.0
+
+
+

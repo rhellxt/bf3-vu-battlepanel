@@ -110,7 +110,9 @@ class RankingStore:
                     deaths INTEGER NOT NULL DEFAULT 0,
                     headshots INTEGER NOT NULL DEFAULT 0,
                     bot_kills INTEGER NOT NULL DEFAULT 0,
+                    bot_headshots INTEGER NOT NULL DEFAULT 0,
                     best_killstreak INTEGER NOT NULL DEFAULT 0,
+                    overall_best_killstreak INTEGER NOT NULL DEFAULT 0,
                     melee_kills INTEGER NOT NULL DEFAULT 0,
                     last_seen TEXT NOT NULL
                 );
@@ -122,6 +124,7 @@ class RankingStore:
                     kills INTEGER NOT NULL DEFAULT 0,
                     headshots INTEGER NOT NULL DEFAULT 0,
                     bot_kills INTEGER NOT NULL DEFAULT 0,
+                    bot_headshots INTEGER NOT NULL DEFAULT 0,
                     shots_fired INTEGER NOT NULL DEFAULT 0,
                     shots_hit INTEGER NOT NULL DEFAULT 0,
                     bot_shots_hit INTEGER NOT NULL DEFAULT 0,
@@ -241,10 +244,29 @@ class RankingStore:
                 conn.execute(
                     "ALTER TABLE monthly_stats ADD COLUMN pvp_deaths INTEGER NOT NULL DEFAULT 0"
                 )
+            combat_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(player_combat_profile)").fetchall()
+            }
+            if "bot_headshots" not in combat_cols:
+                conn.execute(
+                    "ALTER TABLE player_combat_profile ADD COLUMN bot_headshots INTEGER NOT NULL DEFAULT 0"
+                )
+            if "overall_best_killstreak" not in combat_cols:
+                conn.execute(
+                    "ALTER TABLE player_combat_profile ADD COLUMN overall_best_killstreak INTEGER NOT NULL DEFAULT 0"
+                )
+                conn.execute(
+                    "UPDATE player_combat_profile SET overall_best_killstreak = best_killstreak WHERE overall_best_killstreak < best_killstreak"
+                )
             weapon_cols = {
                 str(r["name"])
                 for r in conn.execute("PRAGMA table_info(player_weapon_stats)").fetchall()
             }
+            if "bot_headshots" not in weapon_cols:
+                conn.execute(
+                    "ALTER TABLE player_weapon_stats ADD COLUMN bot_headshots INTEGER NOT NULL DEFAULT 0"
+                )
             if "shots_fired" not in weapon_cols:
                 conn.execute(
                     "ALTER TABLE player_weapon_stats ADD COLUMN shots_fired INTEGER NOT NULL DEFAULT 0"
@@ -862,6 +884,7 @@ class RankingStore:
         killer_streak: int = 0,
         map_id: str = "",
         map_name: str = "",
+        killer_overall_streak: int = 0,
     ) -> dict[str, Any]:
         """Record a Frostbite player.onKill event into combat profile, weapon stats, and rivalries."""
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -882,21 +905,26 @@ class RankingStore:
                 human_kill_inc = 0 if victim_is_bot else 1
                 bot_kill_inc = 1 if victim_is_bot else 0
                 hs_inc = 1 if (headshot and not victim_is_bot) else 0
+                bot_hs_inc = 1 if (headshot and victim_is_bot) else 0
                 melee_inc = 1 if (is_melee and not victim_is_bot) else 0
+                effective_overall_streak = max(0, killer_overall_streak, killer_streak)
 
                 conn.execute(
                     """
                     INSERT INTO player_combat_profile (
                         player_key, player_name, kills, deaths, headshots,
-                        bot_kills, best_killstreak, melee_kills, last_seen
+                        bot_kills, bot_headshots, best_killstreak, overall_best_killstreak,
+                        melee_kills, last_seen
                     )
-                    VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(player_key) DO UPDATE SET
                         player_name = excluded.player_name,
                         kills = kills + excluded.kills,
                         headshots = headshots + excluded.headshots,
                         bot_kills = bot_kills + excluded.bot_kills,
+                        bot_headshots = bot_headshots + excluded.bot_headshots,
                         best_killstreak = MAX(best_killstreak, excluded.best_killstreak),
+                        overall_best_killstreak = MAX(overall_best_killstreak, excluded.overall_best_killstreak),
                         melee_kills = melee_kills + excluded.melee_kills,
                         last_seen = excluded.last_seen
                     """,
@@ -906,7 +934,9 @@ class RankingStore:
                         human_kill_inc,
                         hs_inc,
                         bot_kill_inc,
+                        bot_hs_inc,
                         max(0, killer_streak),
+                        effective_overall_streak,
                         melee_inc,
                         now_iso,
                     ),
@@ -915,14 +945,16 @@ class RankingStore:
                 conn.execute(
                     """
                     INSERT INTO player_weapon_stats (
-                        player_key, player_name, weapon_id, kills, headshots, bot_kills, last_used
+                        player_key, player_name, weapon_id, kills, headshots,
+                        bot_kills, bot_headshots, last_used
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(player_key, weapon_id) DO UPDATE SET
                         player_name = excluded.player_name,
                         kills = kills + excluded.kills,
                         headshots = headshots + excluded.headshots,
                         bot_kills = bot_kills + excluded.bot_kills,
+                        bot_headshots = bot_headshots + excluded.bot_headshots,
                         last_used = excluded.last_used
                     """,
                     (
@@ -932,6 +964,7 @@ class RankingStore:
                         human_kill_inc,
                         hs_inc,
                         bot_kill_inc,
+                        bot_hs_inc,
                         now_iso,
                     ),
                 )
@@ -1086,7 +1119,7 @@ class RankingStore:
 
             weapon_rows = conn.execute(
                 """
-                SELECT weapon_id, kills, headshots, bot_kills,
+                SELECT weapon_id, kills, headshots, bot_kills, bot_headshots,
                        shots_fired, shots_hit, bot_shots_hit, last_used
                 FROM player_weapon_stats
                 WHERE player_key = ?
@@ -1157,11 +1190,21 @@ class RankingStore:
         deaths = int(combat["deaths"]) if combat else 0
         headshots = int(combat["headshots"]) if combat else 0
         bot_kills = int(combat["bot_kills"]) if combat else 0
+        bot_headshots = int(combat["bot_headshots"]) if combat else 0
         best_streak = int(combat["best_killstreak"]) if combat else 0
+        overall_best_streak = (
+            max(best_streak, int(combat["overall_best_killstreak"])) if combat else 0
+        )
         melee_kills = int(combat["melee_kills"]) if combat else 0
 
         kd = round(kills / max(1, deaths), 2) if (kills or deaths) else 0.0
         hs_pct = round((headshots / kills) * 100.0, 1) if kills > 0 else 0.0
+        total_combat_kills = kills + bot_kills
+        overall_hs_pct = (
+            round(((headshots + bot_headshots) / total_combat_kills) * 100.0, 1)
+            if total_combat_kills > 0
+            else 0.0
+        )
 
         weapons_merged: dict[str, dict[str, Any]] = {}
         total_shots_fired = 0
@@ -1172,6 +1215,7 @@ class RankingStore:
             wk = int(w["kills"])
             whs = int(w["headshots"])
             wbot = int(w["bot_kills"])
+            wboths = int(w["bot_headshots"])
             wshots = int(w["shots_fired"])
             whits = int(w["shots_hit"])
             wbothits = int(w["bot_shots_hit"])
@@ -1187,6 +1231,7 @@ class RankingStore:
                     "kills": wk,
                     "headshots": whs,
                     "bot_kills": wbot,
+                    "bot_headshots": wboths,
                     "shots_fired": wshots,
                     "shots_hit": whits,
                     "bot_shots_hit": wbothits,
@@ -1196,6 +1241,7 @@ class RankingStore:
                 bucket["kills"] += wk
                 bucket["headshots"] += whs
                 bucket["bot_kills"] += wbot
+                bucket["bot_headshots"] += wboths
                 bucket["shots_fired"] += wshots
                 bucket["shots_hit"] += whits
                 bucket["bot_shots_hit"] += wbothits
@@ -1214,9 +1260,14 @@ class RankingStore:
         ):
             wk = bucket["kills"]
             whs = bucket["headshots"]
+            wtotal_k = wk + bucket["bot_kills"]
+            wtotal_hs = whs + bucket["bot_headshots"]
             wshots = bucket["shots_fired"]
             wtotal_hits = bucket["shots_hit"] + bucket["bot_shots_hit"]
             bucket["headshot_pct"] = round((whs / wk) * 100.0, 1) if wk > 0 else 0.0
+            bucket["overall_headshot_pct"] = (
+                round((wtotal_hs / wtotal_k) * 100.0, 1) if wtotal_k > 0 else 0.0
+            )
             bucket["accuracy_pct"] = (
                 round(min(100.0, (wtotal_hits / wshots) * 100.0), 1) if wshots > 0 else 0.0
             )
@@ -1264,7 +1315,10 @@ class RankingStore:
                 "headshots": headshots,
                 "headshot_pct": hs_pct,
                 "bot_kills": bot_kills,
+                "bot_headshots": bot_headshots,
+                "overall_headshot_pct": overall_hs_pct,
                 "best_killstreak": best_streak,
+                "overall_best_killstreak": overall_best_streak,
                 "melee_kills": melee_kills,
                 "shots_fired": total_shots_fired,
                 "shots_hit": total_shots_hit,

@@ -1089,3 +1089,190 @@ def test_vu_telemetry_persists_weapon_accuracy_pvp_and_bots(tmp_path: Path) -> N
     assert profile["combat"]["shots_hit"] == 33
     assert profile["combat"]["bot_shots_hit"] == 39
     assert profile["combat"]["accuracy_pct"] == 32.7
+
+
+def test_live_vu_telemetry_sync_and_no_double_counting_on_round_over(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "live_sync.db")
+    store = RankingStore(cfg.db_path)
+
+    class _DynamicRcon:
+        def __init__(self) -> None:
+            self.payload: dict = {}
+
+        def execute(self, *words: str) -> list[str]:
+            return ["OK", json.dumps(self.payload)]
+
+    rcon = _DynamicRcon()
+    listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,  # type: ignore[arg-type]
+        snapshot_provider=_sample_snapshot,
+    )
+
+    # First half of the round: 2 bot kills in Su-35 + 100 shots with AK-74M
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_1", "Death", "false"])
+    listener.handle_event_words(["player.onKill", "rhellxt", "BOT_2", "Death", "false"])
+    rcon.payload = {
+        "version": "1.2.0",
+        "round_state": "current",
+        "players": {
+            "rhellxt": {
+                "vehicles": {
+                    "Su-35BM Flanker-E": {"kills": 2, "pvp_kills": 0, "bot_kills": 2, "headshots": 0, "pvp_headshots": 0}
+                },
+                "weapon_accuracy": {
+                    "Weapons/AK74M/AK74M": {"shots": 100, "pvp_hits": 10, "bot_hits": 20}
+                },
+            }
+        },
+    }
+    assert listener.sync_live_vu_telemetry(force=True) == 1
+
+    mid_profile = store.get_player_profile("rhellxt")
+    mid_weapons = {w["weapon_id"]: w for w in mid_profile["weapons"]}
+    assert "Death" not in mid_weapons
+    assert mid_weapons["Su-35BM Flanker-E"]["bot_kills"] == 2
+    assert mid_weapons["AK74M"]["shots_fired"] == 100
+
+    # Second half of the round: 1 more PvP kill in Su-35 + 50 more shots
+    listener.handle_event_words(["player.onKill", "rhellxt", "AmigoRU", "Death", "false"])
+    rcon.payload = {
+        "version": "1.2.0",
+        "round_state": "last",
+        "players": {
+            "rhellxt": {
+                "vehicles": {
+                    "Su-35BM Flanker-E": {"kills": 3, "pvp_kills": 1, "bot_kills": 2, "headshots": 0, "pvp_headshots": 0}
+                },
+                "weapon_accuracy": {
+                    "Weapons/AK74M/AK74M": {"shots": 150, "pvp_hits": 15, "bot_hits": 30}
+                },
+            }
+        },
+    }
+    listener.handle_event_words(["server.onRoundOver", "1"])
+    listener.handle_event_words(["server.onRoundOverTeamScores", "2", "180", "0", "300"])
+    listener.handle_event_words(_round_over_players_words())
+
+    # Persistent profile must have exact cumulative totals with ZERO double counting
+    final_profile = store.get_player_profile("rhellxt")
+    final_weapons = {w["weapon_id"]: w for w in final_profile["weapons"]}
+    assert "Death" not in final_weapons
+    assert final_weapons["Su-35BM Flanker-E"]["kills"] == 1
+    assert final_weapons["Su-35BM Flanker-E"]["bot_kills"] == 2
+    assert final_weapons["AK74M"]["shots_fired"] == 150
+    assert final_weapons["AK74M"]["shots_hit"] == 15
+    assert final_weapons["AK74M"]["bot_shots_hit"] == 30
+
+    # Battle Report top_weapons must still show full round total (3 kills)
+    reports = store.list_battle_reports(limit=5)
+    assert len(reports) == 1
+    detail = store.get_battle_report(reports[0]["id"])
+    assert detail is not None
+    by_id = {w["weapon_id"]: w for w in detail["top_weapons"]}
+    assert "Death" not in by_id
+    assert "Environment" not in by_id
+    assert by_id["Su-35BM Flanker-E"]["kills"] == 3
+
+
+def test_player_leave_flushes_live_vehicle_telemetry_without_round_over(tmp_path: Path) -> None:
+    cfg = _make_settings(tmp_path / "leave_sync.db")
+    store = RankingStore(cfg.db_path)
+    vu_payload = {
+        "version": "1.2.0",
+        "round_state": "current",
+        "players": {
+            "KojotBF3": {
+                "vehicles": {
+                    "Su-35BM Flanker-E": {"kills": 3, "pvp_kills": 0, "bot_kills": 3, "headshots": 0, "pvp_headshots": 0}
+                }
+            },
+            "BOT_IgnoreMe": {
+                "vehicles": {
+                    "M1Abrams": {"kills": 5, "pvp_kills": 0, "bot_kills": 5, "headshots": 0, "pvp_headshots": 0}
+                }
+            },
+        },
+    }
+    rcon = _StubRcon(["OK", json.dumps(vu_payload)])
+    listener = RconEventListener(
+        cfg,
+        store,
+        rcon=rcon,  # type: ignore[arg-type]
+        snapshot_provider=_sample_snapshot,
+    )
+
+    for idx in range(3):
+        listener.handle_event_words(["player.onKill", "KojotBF3", f"BOT_{idx}", "Death", "false"])
+
+    # Player disconnects before round ever finishes with server.onRoundOver
+    listener.handle_event_words(["player.onLeave", "KojotBF3"])
+
+    profile = store.get_player_profile("KojotBF3")
+    weapons = {w["weapon_id"]: w for w in profile["weapons"]}
+    assert "Death" not in weapons
+    assert weapons["Su-35BM Flanker-E"]["bot_kills"] == 3
+    # Bot must never be persisted into player_weapon_stats
+    bot_profile = store.get_player_profile("BOT_IgnoreMe")
+    assert bot_profile["weapons"] == []
+
+
+def test_disconnected_player_vehicles_included_in_battle_report(tmp_path: Path) -> None:
+    from app.battle_reports import build_and_save_battle_report
+
+    cfg = _make_settings(tmp_path / "disconnected_report.db")
+    store = RankingStore(cfg.db_path)
+
+    # rhellxt got 4 tank kills and left before round over; only AmigoRU remained at round end
+    store.record_kill_event("rhellxt", "BOT_1", "Death", False, False, True, 0)
+    store.record_kill_event("rhellxt", "BOT_2", "Death", False, False, True, 0)
+    store.record_kill_event("rhellxt", "BOT_3", "Death", False, False, True, 0)
+    store.record_kill_event("rhellxt", "BOT_4", "Death", False, False, True, 0)
+
+    report_id = build_and_save_battle_report(
+        store=store,
+        map_id="MP_013",
+        gamemode="ConquestSmall0",
+        duration_seconds=900,
+        winning_team=1,
+        us_tickets=120,
+        ru_tickets=0,
+        human_players=[
+            {"name": "AmigoRU", "guid": "EA_222", "team_id": 2, "squad_id": 1, "kills": 5, "deaths": 3, "score": 900}
+        ],
+        bot_count=20,
+        round_weapons={
+            "Death": {"weapon_id": "Death", "weapon_name": "Environment / Vehicle", "category": "Other", "kills": 4, "headshots": 0},
+            "AKS74u": {"weapon_id": "AKS74u", "weapon_name": "AKS-74u", "category": "Carbine", "kills": 5, "headshots": 1},
+        },
+        vu_telemetry={
+            "rhellxt": {
+                "name": "rhellxt",
+                "vehicles": {
+                    "M1Abrams": {"kills": 4, "pvp_kills": 0, "bot_kills": 4, "headshots": 0, "pvp_headshots": 0}
+                },
+            },
+            "bot_tank": {
+                "name": "BOT_Tank",
+                "vehicles": {
+                    "T90": {"kills": 9, "pvp_kills": 0, "bot_kills": 9, "headshots": 0, "pvp_headshots": 0}
+                },
+            },
+        },
+        bot_prefixes=cfg.bot_prefixes,
+    )
+    assert report_id is not None
+
+    detail = store.get_battle_report(report_id)
+    assert detail is not None
+    by_id = {w["weapon_id"]: w for w in detail["top_weapons"]}
+    assert "Environment" not in by_id
+    assert "Death" not in by_id
+    assert "T90" not in by_id  # bot ignored
+    assert by_id["M1Abrams"]["kills"] == 4
+
+    rhellxt_profile = store.get_player_profile("rhellxt")
+    rhellxt_weapons = {w["weapon_id"]: w for w in rhellxt_profile["weapons"]}
+    assert "Death" not in rhellxt_weapons
+    assert rhellxt_weapons["M1Abrams"]["bot_kills"] == 4

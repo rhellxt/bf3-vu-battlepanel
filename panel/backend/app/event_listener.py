@@ -11,7 +11,11 @@ import threading
 import time
 from typing import Any, Callable
 
-from .battle_reports import build_and_save_battle_report, fetch_vu_round_telemetry
+from .battle_reports import (
+    build_and_save_battle_report,
+    compute_vu_telemetry_deltas,
+    fetch_vu_round_telemetry,
+)
 from .collector import is_bot_player
 from .config import Settings
 from .db import RankingStore
@@ -52,11 +56,16 @@ class RconEventListener:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._streaks: dict[str, int] = {}
+        self._overall_streaks: dict[str, int] = {}
         self._multikill_window: dict[str, tuple[float, int]] = {}
         self._pvp_multikill_window: dict[str, tuple[float, int]] = {}
         self._round_player_stats: dict[str, dict[str, int]] = {}
         self._round_weapons: dict[str, dict[str, Any]] = {}
         self._round_rivalries: dict[tuple[str, str], dict[str, Any]] = {}
+        self._synced_round_vehicles: dict[str, dict[str, dict[str, int]]] = {}
+        self._synced_round_accuracy: dict[str, dict[str, dict[str, int]]] = {}
+        self._last_vu_sync_at: float = 0.0
+        self._has_unsynced_round_activity: bool = False
         self._pending_round_over: dict[str, Any] | None = None
         self._last_report_saved_at: float = 0.0
         self._killfeed: deque[dict[str, Any]] = deque(maxlen=40)
@@ -103,12 +112,74 @@ class RconEventListener:
         """Clear in-memory streaks, active round weapons, and killfeed after a stats reset."""
         with self._lock:
             self._streaks.clear()
+            self._overall_streaks.clear()
             self._multikill_window.clear()
             self._pvp_multikill_window.clear()
             self._round_player_stats.clear()
             self._round_weapons.clear()
             self._round_rivalries.clear()
+            self._synced_round_vehicles.clear()
+            self._synced_round_accuracy.clear()
+            self._last_vu_sync_at = 0.0
+            self._has_unsynced_round_activity = False
             self._killfeed.clear()
+
+    def consume_synced_round_telemetry(
+        self,
+    ) -> tuple[dict[str, dict[str, dict[str, int]]], dict[str, dict[str, dict[str, int]]]]:
+        """Return a snapshot of already-persisted live telemetry deltas and reset round baselines."""
+        with self._lock:
+            synced_v = {
+                pk: {vid: dict(st) for vid, st in vmap.items()}
+                for pk, vmap in self._synced_round_vehicles.items()
+            }
+            synced_acc = {
+                pk: {wid: dict(st) for wid, st in amap.items()}
+                for pk, amap in self._synced_round_accuracy.items()
+            }
+            self._synced_round_vehicles.clear()
+            self._synced_round_accuracy.clear()
+            self._has_unsynced_round_activity = False
+            return synced_v, synced_acc
+
+    def sync_live_vu_telemetry(self, force: bool = False, min_interval_seconds: float = 30.0) -> int:
+        """Incrementally reconcile live `bp.roundStats current` vehicle kills and weapon accuracy.
+
+        Prevents vehicle kills from remaining stuck as generic `Death` (`Environment / Vehicle`)
+        during active rounds, when a player leaves early, or when a round ends without `onRoundOver`.
+        """
+        if self._rcon is None:
+            return 0
+        now = time.monotonic()
+        with self._lock:
+            if not force:
+                if not self._has_unsynced_round_activity:
+                    return 0
+                if (now - self._last_vu_sync_at) < min_interval_seconds:
+                    return 0
+            self._last_vu_sync_at = now
+
+        vu_telemetry = fetch_vu_round_telemetry(self._rcon, mode="current")
+        if not vu_telemetry:
+            return 0
+
+        with self._lock:
+            vehicle_deltas, accuracy_deltas = compute_vu_telemetry_deltas(
+                vu_telemetry,
+                self._synced_round_vehicles,
+                self._synced_round_accuracy,
+                bot_prefixes=self._settings.bot_prefixes,
+            )
+            self._has_unsynced_round_activity = False
+
+        updated_players: set[str] = set()
+        for player_name, v_delta in vehicle_deltas:
+            self._store.reconcile_player_vehicle_kills(player_name, v_delta)
+            updated_players.add(player_name.lower())
+        for player_name, acc_delta in accuracy_deltas:
+            self._store.add_player_weapon_accuracy(player_name, acc_delta)
+            updated_players.add(player_name.lower())
+        return len(updated_players)
 
     def flush_pending_round_over(self, force: bool = False) -> int | None:
         """Finalize any pending round-over battle report if players arrived or timeout elapsed."""
@@ -135,6 +206,9 @@ class RconEventListener:
             round_weapons=pending["round_weapons"],
             round_rivalries=pending.get("round_rivalries"),
             vu_telemetry=vu_telemetry,
+            bot_prefixes=self._settings.bot_prefixes,
+            already_synced_vehicles=pending.get("synced_vehicles"),
+            already_synced_accuracy=pending.get("synced_accuracy"),
         )
         if report_id is not None:
             with self._lock:
@@ -164,6 +238,21 @@ class RconEventListener:
                 self._store.record_player_first_seen(player_name)
             return None
 
+        if event_name == "player.onLeave" and len(words) >= 2:
+            player_name = words[1].strip()
+            if player_name and not is_bot_player(
+                {"name": player_name, "guid": ""}, self._settings.bot_prefixes
+            ):
+                self.sync_live_vu_telemetry(force=True)
+            return None
+
+        if event_name == "server.onLevelLoaded":
+            with self._lock:
+                self._synced_round_vehicles.clear()
+                self._synced_round_accuracy.clear()
+                self._has_unsynced_round_activity = False
+            return None
+
         if event_name == "server.onRoundOver":
             winning_team = 0
             if len(words) >= 2:
@@ -189,12 +278,24 @@ class RconEventListener:
                 round_kill_stats = {k: dict(v) for k, v in self._round_player_stats.items()}
                 round_weapons = {k: dict(v) for k, v in self._round_weapons.items()}
                 round_rivalries = [dict(v) for v in self._round_rivalries.values()]
+                synced_vehicles = {
+                    pk: {vid: dict(st) for vid, st in vmap.items()}
+                    for pk, vmap in self._synced_round_vehicles.items()
+                }
+                synced_accuracy = {
+                    pk: {wid: dict(st) for wid, st in amap.items()}
+                    for pk, amap in self._synced_round_accuracy.items()
+                }
                 self._streaks.clear()
+                self._overall_streaks.clear()
                 self._multikill_window.clear()
                 self._pvp_multikill_window.clear()
                 self._round_player_stats.clear()
                 self._round_weapons.clear()
                 self._round_rivalries.clear()
+                self._synced_round_vehicles.clear()
+                self._synced_round_accuracy.clear()
+                self._has_unsynced_round_activity = False
                 self._pending_round_over = {
                     "started_at": time.monotonic(),
                     "map_id": str(server.get("map_id") or ""),
@@ -208,6 +309,8 @@ class RconEventListener:
                     "round_kill_stats": round_kill_stats,
                     "round_weapons": round_weapons,
                     "round_rivalries": round_rivalries,
+                    "synced_vehicles": synced_vehicles,
+                    "synced_accuracy": synced_accuracy,
                 }
             return None
 
@@ -253,13 +356,20 @@ class RconEventListener:
             victim_is_bot = is_bot_player({"name": victim, "guid": ""}, self._settings.bot_prefixes) if victim else False
 
             killer_streak = 0
+            killer_overall_streak = 0
             with self._lock:
+                if killer and not killer_is_bot:
+                    self._has_unsynced_round_activity = True
                 if victim and not victim_is_bot:
                     self._streaks[victim.lower()] = 0
-                if killer and not killer_is_bot and not victim_is_bot and killer.lower() != victim.lower():
+                    self._overall_streaks[victim.lower()] = 0
+                if killer and not killer_is_bot and killer.lower() != victim.lower():
                     k_key = killer.lower()
-                    killer_streak = self._streaks.get(k_key, 0) + 1
-                    self._streaks[k_key] = killer_streak
+                    killer_overall_streak = self._overall_streaks.get(k_key, 0) + 1
+                    self._overall_streaks[k_key] = killer_overall_streak
+                    if not victim_is_bot:
+                        killer_streak = self._streaks.get(k_key, 0) + 1
+                        self._streaks[k_key] = killer_streak
 
             snap = self._snapshot_provider() if self._snapshot_provider else {}
             server = snap.get("server") if isinstance(snap, dict) else None
@@ -275,6 +385,7 @@ class RconEventListener:
                 killer_is_bot=killer_is_bot,
                 victim_is_bot=victim_is_bot,
                 killer_streak=killer_streak,
+                killer_overall_streak=killer_overall_streak,
                 map_id=cur_map_id,
                 map_name=cur_map_name,
             )
@@ -443,6 +554,7 @@ class RconEventListener:
                     raw_seq, words = decode_packet(sock)
                 except socket.timeout:
                     self.flush_pending_round_over(force=False)
+                    self.sync_live_vu_telemetry(force=False)
                     if time.monotonic() - last_keepalive >= 25.0:
                         sock.sendall(encode_packet(["version"], sequence=seq))
                         seq += 1
@@ -462,6 +574,7 @@ class RconEventListener:
                     )
                     sock.sendall(ack_pkt)
                     self.handle_event_words(words)
+                    self.sync_live_vu_telemetry(force=False)
         finally:
             self._connected = False
             try:

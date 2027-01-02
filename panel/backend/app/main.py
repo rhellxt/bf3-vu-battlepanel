@@ -442,6 +442,7 @@ def create_app(settings: Settings | None = None, start_collector: bool = True) -
     )
     collector.set_last_report_time_provider(lambda: event_listener.last_report_saved_at)
     collector.set_pending_round_provider(lambda: event_listener.has_pending_round_over)
+    collector.set_synced_telemetry_provider(event_listener.consume_synced_round_telemetry)
     limiter = LoginRateLimiter()
     discord_tracker = DiscordGatewayTracker(cfg.discord_bot_token)
     discord_widget_cache: dict[str, Any] = {"server_id": "", "fetched_at": 0.0, "payload": None}

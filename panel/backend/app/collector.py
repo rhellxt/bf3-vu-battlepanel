@@ -67,6 +67,9 @@ class ServerCollector:
         self._prev_round_snapshot: dict[str, Any] | None = None
         self._last_report_time_provider: Callable[[], float] | None = None
         self._pending_round_provider: Callable[[], bool] | None = None
+        self._synced_telemetry_provider: Callable[
+            [], tuple[dict[str, dict[str, dict[str, int]]], dict[str, dict[str, dict[str, int]]]]
+        ] | None = None
         self._consecutive_poll_failures: int = 0
         self._last_rank_flush: float = time.monotonic()
         self._last_activity_sample: float = 0.0
@@ -86,6 +89,14 @@ class ServerCollector:
 
     def set_pending_round_provider(self, provider: Callable[[], bool]) -> None:
         self._pending_round_provider = provider
+
+    def set_synced_telemetry_provider(
+        self,
+        provider: Callable[
+            [], tuple[dict[str, dict[str, dict[str, int]]], dict[str, dict[str, dict[str, int]]]]
+        ],
+    ) -> None:
+        self._synced_telemetry_provider = provider
 
     def _meta(self, vu: dict[str, Any] | None = None, server_build: str = "") -> dict[str, Any]:
         overrides = self._store.get_panel_settings()
@@ -405,6 +416,11 @@ class ServerCollector:
                     and self._prev_round_snapshot.get("humans")
                 ):
                     vu_telemetry = fetch_vu_round_telemetry(self._rcon, mode="last")
+                    synced_v, synced_acc = (
+                        self._synced_telemetry_provider()
+                        if self._synced_telemetry_provider
+                        else (None, None)
+                    )
                     build_and_save_battle_report(
                         store=self._store,
                         map_id=str(self._prev_round_snapshot["map_id"]),
@@ -416,6 +432,9 @@ class ServerCollector:
                         human_players=self._prev_round_snapshot["humans"],
                         bot_count=int(self._prev_round_snapshot["bot_count"]),
                         vu_telemetry=vu_telemetry,
+                        bot_prefixes=self._settings.bot_prefixes,
+                        already_synced_vehicles=synced_v,
+                        already_synced_accuracy=synced_acc,
                     )
 
         current_keys: set[str] = set()

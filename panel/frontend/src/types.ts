@@ -213,6 +213,8 @@ export interface WeaponStat {
   headshots: number
   headshot_pct: number
   bot_kills: number
+  bot_headshots?: number
+  overall_headshot_pct?: number
   shots_fired?: number
   shots_hit?: number
   bot_shots_hit?: number
@@ -243,7 +245,10 @@ export interface PlayerProfileResponse {
     headshots: number
     headshot_pct: number
     bot_kills: number
+    bot_headshots?: number
+    overall_headshot_pct?: number
     best_killstreak: number
+    overall_best_killstreak?: number
     melee_kills: number
     shots_fired?: number
     shots_hit?: number
